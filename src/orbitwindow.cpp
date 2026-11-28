@@ -546,7 +546,38 @@ void OrbitWindow::endGame(bool victory)
     gameOverTitle->setPos((config::WINDOW_WIDTH - gameOverTitle->boundingRect().width()) / 2.0,
                           config::WINDOW_HEIGHT / 2.0 - 140);
     gameOverTitle->show();
+
+    // Victoria: el dato real ocupa el centro y la ayuda baja; derrota: ayuda pegada al título
+    missionFact->setVisible(victory);
+    gameOverHint->setY(config::WINDOW_HEIGHT / 2.0 + (victory ? -10.0 : -85.0));
     gameOverHint->show();
+}
+
+
+// Congela simulación y música sin tocar el estado de la partida.
+// Al reanudar, el reloj se reinicia: la pausa no cuenta como tiempo simulado.
+void OrbitWindow::setPaused(bool paused)
+{
+    state = paused ? GameState::Paused : GameState::Playing;
+    pauseLabel->setVisible(paused);
+
+    if (paused) {
+        timer.stop();
+        audio.pauseMusic();
+        releaseControls();
+    } else {
+        audio.resumeMusic();
+        accumulator = 0.0;
+        clock.restart();
+        timer.start(config::TICK_MS);
+    }
+}
+
+
+// Sin foco no llegan los keyRelease: sin esto la nave sigue empujando sola
+void OrbitWindow::releaseControls()
+{
+    rotatingLeft = rotatingRight = thrusting = firing = false;
 }
 
 
@@ -578,6 +609,7 @@ void OrbitWindow::showMenu()
     audio.playMenuMusic();
     gameOverTitle->hide();
     gameOverHint->hide();
+    missionFact->hide();
     menuPanel->show();
 }
 
@@ -611,6 +643,8 @@ void OrbitWindow::restartGame()
 
     gameOverTitle->hide();
     gameOverHint->hide();
+    missionFact->hide();
+    pauseLabel->hide();
 
     applyUpgrades();
     state = GameState::Playing;
@@ -706,6 +740,33 @@ void OrbitWindow::createHud()
                          config::WINDOW_HEIGHT / 2.0 - 85);
     gameOverHint->setZValue(hudZ);
     gameOverHint->hide();
+
+    // Premio de la victoria: historia real detrás del juego
+    QFont factFont;
+    factFont.setPointSize(11);
+
+    missionFact = scene->addSimpleText(QStringLiteral(
+        "Libertad 1 fue el primer satélite colombiano: un CubeSat de 10 cm y 1 kg\n"
+        "construido por la Universidad Sergio Arboleda y lanzado el 17 de abril\n"
+        "de 2007 desde Baikonur, Kazajistán. Hoy su señal llegó a casa."), factFont);
+    missionFact->setBrush(QColor(250, 200, 40));
+    missionFact->setPos((config::WINDOW_WIDTH - missionFact->boundingRect().width()) / 2.0,
+                        config::WINDOW_HEIGHT / 2.0 - 80);
+    missionFact->setZValue(hudZ);
+    missionFact->hide();
+
+    // Pausa: la ayuda es hija del título, un setVisible apaga los dos
+    pauseLabel = scene->addSimpleText(QStringLiteral("PAUSA"), titleFont);
+    pauseLabel->setBrush(HUD_TEXT_COLOR);
+    pauseLabel->setPos((config::WINDOW_WIDTH - pauseLabel->boundingRect().width()) / 2.0,
+                       config::WINDOW_HEIGHT / 2.0 - 140);
+    pauseLabel->setZValue(hudZ);
+
+    QGraphicsSimpleTextItem *pauseHint = new QGraphicsSimpleTextItem(QStringLiteral("P: continuar"), pauseLabel);
+    pauseHint->setFont(hintFont);
+    pauseHint->setBrush(HUD_TEXT_COLOR);
+    pauseHint->setPos((pauseLabel->boundingRect().width() - pauseHint->boundingRect().width()) / 2.0, 60);
+    pauseLabel->hide();
 }
 
 
@@ -762,7 +823,7 @@ void OrbitWindow::createMenu()
         addText(descriptions[i], textFont, HUD_TEXT_COLOR, margin + 150, y);
     }
 
-    addText(QStringLiteral("A/D girar    W motor    Espacio disparar"),
+    addText(QStringLiteral("A/D girar    W motor    Espacio disparar    P pausa"),
             textFont, QColor(140, 140, 155), -1, panelHeight - 50);
 }
 
@@ -929,6 +990,10 @@ void OrbitWindow::keyPressEvent(QKeyEvent *event)
     case Qt::Key_3: if (state == GameState::Menu) startGame(Difficulty::Hard);   break;
     case Qt::Key_R: if (state == GameState::Over) restartGame(); break;
     case Qt::Key_M: if (state == GameState::Over) showMenu();    break;
+    case Qt::Key_P:
+        if (state == GameState::Playing) setPaused(true);
+        else if (state == GameState::Paused) setPaused(false);
+        break;
 
     default: QMainWindow::keyPressEvent(event); // otras teclas: comportamiento normal
     }
@@ -945,6 +1010,17 @@ void OrbitWindow::keyReleaseEvent(QKeyEvent *event)
     case Qt::Key_Space: firing = false;    break;
     default: QMainWindow::keyReleaseEvent(event);
     }
+}
+
+
+// Perder la ventana en plena partida = pausa automática, nunca una muerte injusta
+void OrbitWindow::changeEvent(QEvent *event)
+{
+    if (event->type() == QEvent::ActivationChange && !isActiveWindow()) {
+        releaseControls();
+        if (state == GameState::Playing) setPaused(true);
+    }
+    QMainWindow::changeEvent(event);
 }
 
 

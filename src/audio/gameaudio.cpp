@@ -47,6 +47,8 @@ void GameAudio::play(Effect effect)
 void GameAudio::playMenuMusic() { playMusic(menuTrack); }
 void GameAudio::playGameMusic() { playMusic(gameTrack); }
 void GameAudio::stopMusic()     { music.stop(); }
+void GameAudio::pauseMusic()    { music.pause(); }
+void GameAudio::resumeMusic()   { music.play(); }
 
 
 // Misma pista sonando: no reinicia (R no corta la música a la mitad)
