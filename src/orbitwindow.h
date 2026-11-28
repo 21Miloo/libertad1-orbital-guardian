@@ -143,7 +143,7 @@ private:
     int shipHealth = SHIP_MAX_HEALTH;
 
     // Máquina de estados: gobierna input y loop
-    enum class GameState { Menu, Playing, Over };
+    enum class GameState { Menu, Playing, Paused, Over };
     GameState state = GameState::Menu;
 
     // Apunta a la tabla constexpr: cambiar de dificultad no copia nada
@@ -172,6 +172,8 @@ private:
 
     QGraphicsSimpleTextItem *gameOverTitle;
     QGraphicsSimpleTextItem *gameOverHint;
+    QGraphicsSimpleTextItem *missionFact;  // dato real de Libertad 1: premio de la victoria
+    QGraphicsSimpleTextItem *pauseLabel;
 
     GameAudio audio;
 
@@ -200,6 +202,8 @@ private:
     void startGame(Difficulty chosen);
     void restartGame();
     void showMenu();
+    void setPaused(bool paused);
+    void releaseControls();
     void createHud();
     void createMenu();
     void updateHealthBars();
@@ -220,6 +224,7 @@ private slots:
 protected:
     void keyPressEvent(QKeyEvent *event) override;
     void keyReleaseEvent(QKeyEvent *event) override;
+    void changeEvent(QEvent *event) override;  // Alt+Tab: el release nunca llega
 
 public:
     explicit OrbitWindow(const Inventory &playerInventory, QWidget *parent = nullptr);

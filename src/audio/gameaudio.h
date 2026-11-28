@@ -23,6 +23,8 @@ public:
     void playMenuMusic();
     void playGameMusic();
     void stopMusic();
+    void pauseMusic();    // conserva la posición: reanudar no reinicia la pista
+    void resumeMusic();
 
 private:
     static constexpr std::size_t EFFECT_COUNT = static_cast<std::size_t>(Effect::Count);
