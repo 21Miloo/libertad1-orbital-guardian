@@ -16,6 +16,7 @@ private:
     int originSector = -1;   // sector de Soundwave desde el que salió (para que aprenda)
     double maxSpeed = 110.0; // px/s
     double thrust = 60.0;    // px/s²
+    double age = 0.0;        // s desde el lanzamiento
 
     static QPolygonF arrowShape();
     Vector2D seek() const;
@@ -24,6 +25,8 @@ public:
     static constexpr double RADIUS = 9.0;        // px
     static constexpr int MAX_HEALTH = 2;         // disparos que aguanta
     static constexpr int DAMAGE = 2;             // vida que le quita al satélite
+    static constexpr double APPROACH_TIME = 1.2; // s en llegar desde el fondo al plano de juego
+    static constexpr double FAR_SCALE = 0.4;     // tamaño aparente al salir de Soundwave
 
     Drone(QGraphicsScene &scene, const Vector2D &targetPosition);
 

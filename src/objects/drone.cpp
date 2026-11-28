@@ -1,6 +1,7 @@
 #include "drone.h"
 
 #include <QtMath>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -32,6 +33,7 @@ void Drone::launch(const Vector2D &startPosition, int sector)
 {
     health = MAX_HEALTH;
     originSector = sector;
+    age = 0.0;
     item->setBrush(DRONE_COLOR);
     activate(startPosition, Vector2D());  // arranca quieto; su motor lo acelera
 }
@@ -64,6 +66,7 @@ bool Drone::takeHit()
 void Drone::update(double dt, const OrbitalPhysics &physics)
 {
     physics.step(position, velocity, dt, seek());
+    age += dt;
 }
 
 
@@ -73,6 +76,14 @@ void Drone::syncGraphics()
 {
     SpaceObject::syncGraphics();  // la parte común: la posición
     item->setRotation(qRadiansToDegrees(std::atan2(velocity.y, velocity.x)));
+
+    // Profundidad: nace pequeño y tenue (lejos) y crece hasta el plano de juego.
+    // Solo durante la aproximación; después no toca escala ni opacidad.
+    if (age < APPROACH_TIME || item->scale() < 1.0) {
+        const double t = std::min(1.0, age / APPROACH_TIME);
+        item->setScale(FAR_SCALE + (1.0 - FAR_SCALE) * t);
+        item->setOpacity(0.4 + 0.6 * t);
+    }
 }
 
 

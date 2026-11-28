@@ -6,6 +6,7 @@
 #include <QtMath>
 #include <QRandomGenerator>
 #include <QFont>
+#include <QRadialGradient>
 #include <algorithm>
 #include <cmath>
 
@@ -30,6 +31,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     scene->setItemIndexMethod(QGraphicsScene::NoIndex); //Optimizamos procesamiento -> Sin Arbol BSP
     scene->setSceneRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT); // Tamaño del mundo
     scene->setBackgroundBrush(Qt::black); // fondo de la escena negro
+    backdrop = std::make_unique<SpaceBackdrop>(*scene);  // estrellas y Luna, 2.5D por parallax
 
     // Centro de la tierra = es el centro de la escena
     const double centerX = config::WINDOW_WIDTH / 2.0;
@@ -47,8 +49,27 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     guide->setPos(centerX, centerY);
 
     // --- Tierra ---
-    earth = scene->addEllipse(-EARTH_RADIUS, -EARTH_RADIUS, 2 * EARTH_RADIUS, 2 * EARTH_RADIUS, Qt::NoPen, QColor(40, 110, 200));        // sin borde, relleno azul
+    earth = scene->addEllipse(-EARTH_RADIUS, -EARTH_RADIUS, 2 * EARTH_RADIUS, 2 * EARTH_RADIUS, Qt::NoPen, Qt::NoBrush);
     earth->setPos(centerX, centerY);
+
+    // Volumen por iluminación: luz desde arriba a la izquierda, terminador oscuro abajo a la derecha.
+    // El degradado vive en coordenadas del ítem: se calcula una vez, no por frame.
+    QRadialGradient earthLight(QPointF(-EARTH_RADIUS * 0.35, -EARTH_RADIUS * 0.35), EARTH_RADIUS * 1.35);
+    earthLight.setColorAt(0.0, QColor(110, 185, 245));
+    earthLight.setColorAt(0.45, QColor(40, 110, 200));
+    earthLight.setColorAt(0.85, QColor(15, 45, 110));
+    earthLight.setColorAt(1.0, QColor(5, 15, 45));
+    earth->setBrush(earthLight);
+
+    // Atmósfera: halo que se desvanece hacia afuera, detrás de la Tierra
+    const double atmosphere = EARTH_RADIUS + 12.0;
+    QRadialGradient haze(QPointF(0, 0), atmosphere);
+    haze.setColorAt(EARTH_RADIUS / atmosphere, QColor(110, 190, 255, 110));
+    haze.setColorAt(1.0, QColor(110, 190, 255, 0));
+    QGraphicsEllipseItem *halo = scene->addEllipse(-atmosphere, -atmosphere, 2 * atmosphere, 2 * atmosphere,
+                                                   Qt::NoPen, haze);
+    halo->setPos(centerX, centerY);
+    halo->setZValue(-0.5);
 
     // --- Satelite ---
     satellite = scene->addEllipse(-SATELLITE_RADIUS, -SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, Qt::NoPen, SATELLITE_COLOR);
@@ -87,7 +108,10 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); //
 
     //Antialiasing
-    view->setRenderHint(QPainter:: Antialiasing); //Cuesta procesamiento, hace que los objetos no se vean con bordes de escalera. perdemos un poco de eficiencia por calidad Visual
+    view->setRenderHint(QPainter:: Antialiasing);
+    // El fondo se mueve cada frame: toda la pantalla cambia igual.
+    // Repintar completo ahorra calcular la unión de regiones sucias.
+    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate); //Cuesta procesamiento, hace que los objetos no se vean con bordes de escalera. perdemos un poco de eficiencia por calidad Visual
 
     setCentralWidget(view); // pone la vista como contenido de la ventan
     setFixedSize(config:: WINDOW_WIDTH, config::WINDOW_HEIGHT); // El jugador no puede cambiar el tamaño de la ventana
@@ -208,6 +232,7 @@ void OrbitWindow::updateGame()
     }
 
     syncSoundwaveItem();
+    backdrop->follow(shipPosition - Vector2D(EARTH_X, EARTH_Y), elapsed);
     updateTrajectory();
 }
 

@@ -28,6 +28,8 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/agent/soundwaveagent.h src/agent/soundwaveagent.cpp
 
     src/audio/gameaudio.h src/audio/gameaudio.cpp
+
+    src/graphics/spacebackdrop.h src/graphics/spacebackdrop.cpp
 )
 
 # Audio embebido en el .exe: sin rutas externas que se rompan al distribuir.
