@@ -7,6 +7,7 @@
 #include <QRandomGenerator>
 #include <QFont>
 #include <QRadialGradient>
+#include <QLinearGradient>
 #include <QTransform>
 #include <algorithm>
 #include <cmath>
@@ -57,6 +58,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     scene->setBackgroundBrush(Qt::black); // fondo de la escena negro
     backdrop = std::make_unique<SpaceBackdrop>(*scene);  // estrellas y Luna, 2.5D por parallax
     explosions = std::make_unique<ExplosionPool>(*scene, sprites);
+    pulse = std::make_unique<SonicPulse>(*scene);
 
     // Centro de la tierra = es el centro de la escena
     const double centerX = config::WINDOW_WIDTH / 2.0;
@@ -148,6 +150,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     view->setFrameShape(QFrame::NoFrame);  // La vista sin borde
     view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // Quitamos las barras de desplazamiento de la vista.
     view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); //
+    view->setFocusPolicy(Qt::NoFocus);  // sin foco la vista no se come las flechas para hacer scroll
 
     //Antialiasing
     view->setRenderHint(QPainter:: Antialiasing);
@@ -196,6 +199,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     createHud();
     createCinematic();
     createMenu();
+    setHudVisible(false);  // el briefing ocupa la esquina del HUD
     applyUpgrades();     // HUD de mejoras visible ya desde el menú
     updateTrajectory();  // escena completa detrás del menú
 
@@ -257,6 +261,7 @@ void OrbitWindow::updateGame()
 
         updateSpawners(config::DT);
         updateSoundwave(config::DT);
+        updatePulse(config::DT);
 
         // Un solo ciclo para todos: cada objeto se mueve a su manera
         // (proyectil, roca o dron) según la clase real a la que apunta
@@ -284,6 +289,9 @@ void OrbitWindow::updateGame()
     }
 
     syncSoundwaveItem();
+    pulse->syncGraphics();
+    updateBanner(elapsed);
+    updateShake(elapsed);
     updateShipFlame(elapsed);
     explosions->update(elapsed);
     backdrop->follow(shipPosition - Vector2D(EARTH_X, EARTH_Y), elapsed);
@@ -315,13 +323,116 @@ void OrbitWindow::syncSoundwaveItem()
 }
 
 
-// Evento por tiempo: sobrevivir TRANSMISSION_TIME es la victoria
+// Evento por tiempo: sobrevivir TRANSMISSION_TIME es la victoria.
+// La fase solo avanza: una comparación por paso contra el umbral de la siguiente
 void OrbitWindow::updateTransmission(double dt)
 {
     transmissionTime = std::min(transmissionTime + dt, TRANSMISSION_TIME);
     updateTransmissionHud();
 
+    const std::size_t next = phaseIndex + 1;
+    if (next < PHASES.size() && transmissionTime >= PHASES[next].start * TRANSMISSION_TIME) {
+        enterPhase(next);
+    }
+
     if (transmissionTime >= TRANSMISSION_TIME) endGame(true);
+}
+
+
+// Todo el cambio de ritmo ocurre aquí, 3 veces por partida: el hot path solo lee valores
+void OrbitWindow::enterPhase(std::size_t index)
+{
+    phaseIndex = index;
+    const TransmissionPhase &phase = PHASES[index];
+
+    soundwave.setAggression(phase.launchScale);
+    debrisInterval = phase.debrisInterval;
+    debrisTimer = std::min(debrisTimer, debrisInterval);
+    pulseTimer = BANNER_TIME;   // primer pulso cuando el jugador ya leyó el aviso
+
+    const QColor color = QColor::fromRgb(phase.color);
+    transmissionFill->setBrush(color);
+
+    phaseBanner->setText(QString::fromUtf8(phase.title));
+    phaseBanner->setBrush(color);
+    phaseBanner->setX((config::WINDOW_WIDTH - phaseBanner->boundingRect().width()) / 2.0);
+    phaseHint->setText(QString::fromUtf8(phase.subtitle));
+    phaseHint->setX((phaseBanner->boundingRect().width() - phaseHint->boundingRect().width()) / 2.0);
+    phaseBanner->setOpacity(1.0);
+    phaseBanner->show();
+    bannerTime = BANNER_TIME;
+
+    if (index > 0) audio.play(GameAudio::Effect::Phase);
+}
+
+
+// Fases sin pulso salen en el primer if. Con pulso, el barrido es una prueba
+// de distancia al cuadrado por objeto activo, y solo mientras la onda existe
+void OrbitWindow::updatePulse(double dt)
+{
+    const double interval = PHASES[phaseIndex].pulseInterval;
+    if (interval <= 0.0) return;
+
+    const bool idle = !pulse->isCharging() && !pulse->isExpanding();
+    pulseTimer -= dt;
+    if (idle && pulseTimer <= 0.0) {
+        pulse->charge();
+        pulseTimer = interval;
+    }
+
+    const bool wasCharging = pulse->isCharging();
+    pulse->update(dt, soundwave.getPosition());
+    if (wasCharging && pulse->isExpanding()) audio.play(GameAudio::Effect::Pulse);
+    if (!pulse->isExpanding()) return;
+
+    // El escudo cargado ancla la nave: la mejora también cuenta contra el pulso
+    if (!shieldCharged && pulse->sweeps(shipPosition)) {
+        shipVelocity = shipVelocity + pulse->push(shipPosition);
+        shake();
+    }
+    for (std::unique_ptr<Debris> &rock : debris) {
+        if (rock->isActive() && pulse->sweeps(rock->getPosition())) {
+            rock->nudge(pulse->push(rock->getPosition()));
+        }
+    }
+}
+
+
+void OrbitWindow::shake()
+{
+    shakeTime = SHAKE_TIME;
+}
+
+
+// Desplaza el rectángulo visible de la vista, no los ítems: un setSceneRect por tick y solo
+// mientras dura. La escena cabe entera en la ventana: centerOn no movería nada.
+// updateShake(SHAKE_TIME) la cierra en seco: pausa, derrota y cinemática parten del encuadre limpio
+void OrbitWindow::updateShake(double dt)
+{
+    if (shakeTime <= 0.0) return;
+
+    shakeTime -= dt;
+    if (shakeTime <= 0.0) {
+        view->setSceneRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT);
+        return;
+    }
+    const double amplitude = SHAKE_AMPLITUDE * shakeTime / SHAKE_TIME;
+    view->setSceneRect(randomRange(-amplitude, amplitude), randomRange(-amplitude, amplitude),
+                       config::WINDOW_WIDTH, config::WINDOW_HEIGHT);
+}
+
+
+// Por tick, no por paso: es solo opacidad
+void OrbitWindow::updateBanner(double dt)
+{
+    if (bannerTime <= 0.0) return;
+
+    bannerTime -= dt;
+    if (bannerTime <= 0.0) {
+        phaseBanner->hide();
+        return;
+    }
+    phaseBanner->setOpacity(std::min(1.0, bannerTime / BANNER_FADE));
 }
 
 
@@ -449,7 +560,7 @@ void OrbitWindow::updateSpawners(double dt)
     debrisTimer -= dt;
     if (debrisTimer <= 0.0) {
         spawnDebris();
-        debrisTimer = DEBRIS_SPAWN_INTERVAL;
+        debrisTimer = debrisInterval;
     }
 }
 
@@ -624,6 +735,7 @@ void OrbitWindow::endGame(bool victory)
     }
 
     timer.stop();
+    updateShake(SHAKE_TIME);  // el timer ya no la terminaría
     state = GameState::Over;
     audio.stopMusic();
     audio.play(GameAudio::Effect::Defeat);
@@ -666,6 +778,10 @@ void OrbitWindow::startVictory()
     updateShipFlame(0.0);  // releaseControls apagó el motor
 
     trajectory->hide();
+    pulse->clear();
+    updateShake(SHAKE_TIME);
+    bannerTime = 0.0;
+    phaseBanner->hide();
     setHudVisible(false);  // el zoom lo escalaría junto con la escena
 
     // El mundo está congelado: posiciones fijas, se calculan una vez
@@ -858,6 +974,7 @@ void OrbitWindow::setPaused(bool paused)
 
     if (paused) {
         timer.stop();
+        updateShake(SHAKE_TIME);
         audio.pauseMusic();
         releaseControls();
     } else {
@@ -906,6 +1023,7 @@ void OrbitWindow::showMenu()
     gameOverHint->hide();
     missionFact->hide();
     resetCinematic();
+    setHudVisible(false);
     menuPanel->show();
 }
 
@@ -930,7 +1048,8 @@ void OrbitWindow::restartGame()
     }
 
     fireCooldown = 0.0;
-    debrisTimer = DEBRIS_SPAWN_INTERVAL;
+    debrisTimer = PHASES[0].debrisInterval;
+    pulse->clear();
     soundwave.resetPosition();  // la memoria se conserva: recuerda la partida anterior
     updateMemoryArcs();         // refleja un posible resetMemory
     accumulator = 0.0;
@@ -938,6 +1057,7 @@ void OrbitWindow::restartGame()
     transmissionTime = 0.0;
     transmissionPercent = -1;   // invalida la caché del HUD
     updateTransmissionHud();
+    enterPhase(0);              // después de resetPosition: fija la agresividad base
 
     gameOverTitle->hide();
     gameOverHint->hide();
@@ -1088,64 +1208,111 @@ void OrbitWindow::createHud()
     pauseHint->setBrush(HUD_TEXT_COLOR);
     pauseHint->setPos((pauseLabel->boundingRect().width() - pauseHint->boundingRect().width()) / 2.0, 60);
     pauseLabel->hide();
+
+    // Aviso de fase: posición fija, texto y color los pone enterPhase
+    QFont bannerFont;
+    bannerFont.setPointSize(20);
+    bannerFont.setBold(true);
+    phaseBanner = scene->addSimpleText(QString(), bannerFont);
+    phaseBanner->setY(110);
+    phaseBanner->setZValue(hudZ);
+    phaseBanner->hide();
+
+    QFont phaseHintFont;
+    phaseHintFont.setPointSize(11);
+    phaseHint = new QGraphicsSimpleTextItem(phaseBanner);
+    phaseHint->setFont(phaseHintFont);
+    phaseHint->setBrush(HUD_TEXT_COLOR);
+    phaseHint->setY(36);
 }
 
 
-// Menú construido una vez. Ownership por parent de Qt: sin delete manual
+// Briefing de misión sobre la escena viva: la Tierra y Soundwave a la derecha ya cuentan
+// la historia; el texto ocupa la izquierda sobre un degradado, sin marco.
+// Todo se crea una vez; elegir dificultad solo cambia opacidades, un texto y una posición
 void OrbitWindow::createMenu()
 {
-    const double panelWidth = 720.0;
-    const double panelHeight = 330.0;
-    const double margin = 40.0;
+    const double left = 90.0;
+    const double shadeWidth = 760.0;
 
-    QPen border(QColor(150, 90, 220));
-    border.setWidthF(2.0);
-    menuPanel = scene->addRect(0, 0, panelWidth, panelHeight, border, QColor(10, 10, 20, 225));
-    menuPanel->setPos((config::WINDOW_WIDTH - panelWidth) / 2.0,
-                      (config::WINDOW_HEIGHT - panelHeight) / 2.0);
+    QLinearGradient fade(0, 0, shadeWidth, 0);
+    fade.setColorAt(0.0, QColor(4, 6, 14, 240));
+    fade.setColorAt(0.6, QColor(4, 6, 14, 200));
+    fade.setColorAt(1.0, QColor(4, 6, 14, 0));
+    menuPanel = scene->addRect(0, 0, shadeWidth, config::WINDOW_HEIGHT, Qt::NoPen, fade);
     menuPanel->setZValue(20.0);  // sobre el HUD
 
-    QFont titleFont;
-    titleFont.setPointSize(22);
-    titleFont.setBold(true);
-    QFont textFont;
-    textFont.setPointSize(11);
-    QFont optionFont = textFont;
-    optionFont.setBold(true);
-
-    // Coordenadas locales al panel; x < 0 = centrado
-    auto addText = [&](const QString &text, const QFont &font, const QColor &color,
-                       double x, double y) {
+    auto font = [](int size, bool bold, double spacing = 0.0) {
+        QFont f;
+        f.setPointSize(size);
+        f.setBold(bold);
+        if (spacing > 0.0) f.setLetterSpacing(QFont::AbsoluteSpacing, spacing);
+        return f;
+    };
+    auto addText = [&](const QString &text, const QFont &f, const QColor &color, double y) {
         QGraphicsSimpleTextItem *item = new QGraphicsSimpleTextItem(text, menuPanel);
-        item->setFont(font);
+        item->setFont(f);
         item->setBrush(color);
-        if (x < 0.0) x = (panelWidth - item->boundingRect().width()) / 2.0;
-        item->setPos(x, y);
+        item->setPos(left, y);
+        return item;
     };
 
-    addText(QStringLiteral("NIVEL 2 · DEFENSA ORBITAL"), titleFont, QColor(220, 220, 230), -1, 24);
-    addText(QStringLiteral("Protege al satélite durante %1 s mientras transmite.")
-                .arg(TRANSMISSION_TIME), textFont, HUD_TEXT_COLOR, -1, 72);
+    const QColor caption(120, 200, 255);
+    const QColor muted(140, 145, 160);
 
-    // Nombres salen de la tabla: una sola fuente de verdad
-    const std::array<QString, 3> descriptions = {
-        QStringLiteral("Soundwave aprende lento, drones torpes, basura en órbitas casi circulares"),
-        QStringLiteral("Soundwave se adapta en pocos ataques, drones ágiles, órbitas algo ovaladas"),
-        QStringLiteral("Soundwave te lee rápido, drones certeros, basura que cruza todas las órbitas"),
+    addText(QStringLiteral("NIVEL 2"), font(10, true, 4.0), caption, 120);
+    addText(QStringLiteral("Defensa orbital"), font(34, true), QColor(235, 235, 242), 140);
+    QGraphicsRectItem *accent = new QGraphicsRectItem(0, 0, 56, 3, menuPanel);
+    accent->setPen(Qt::NoPen);
+    accent->setBrush(caption);
+    accent->setPos(left, 205);
+
+    addText(QStringLiteral("Libertad 1 ya está en órbita y empieza a transmitir su primera\n"
+                           "señal a Colombia. Mantenlo con vida %1 segundos.\n"
+                           "Soundwave aprende de cada ataque y se desespera al final.")
+                .arg(TRANSMISSION_TIME), font(11, false), HUD_TEXT_COLOR, 225);
+
+    addText(QStringLiteral("DIFICULTAD"), font(10, true, 4.0), caption, 320);
+
+    // Opciones apiladas; la elegida a opacidad plena con su barra de color al lado
+    const double optionTop = 348.0;
+    for (std::size_t i = 0; i < menuOptions.size(); ++i) {
+        menuOptions[i] = addText(QString::fromUtf8(DIFFICULTIES[i].name), font(16, true),
+                                 QColor(235, 235, 242), optionTop + i * MENU_OPTION_GAP);
+        menuOptions[i]->setX(left + 18);
+    }
+    menuMarker = new QGraphicsRectItem(0, 0, 4, 24, menuPanel);
+    menuMarker->setPen(Qt::NoPen);
+
+    menuDescription = addText(QString(), font(11, false), muted, optionTop + 3 * MENU_OPTION_GAP + 10);
+
+    addText(QStringLiteral("↑ ↓  elegir        Enter  comenzar"), font(11, true), HUD_TEXT_COLOR, 600);
+    addText(QStringLiteral("En juego:  A/D girar   ·   W motor   ·   Espacio disparar   ·   P pausa"),
+            font(10, false), muted, 628);
+
+    selectDifficulty(selectedDifficulty);
+}
+
+
+// Solo al pulsar una flecha: tres opacidades, una barra y un texto
+void OrbitWindow::selectDifficulty(std::size_t index)
+{
+    static const std::array<QString, 3> descriptions = {
+        QStringLiteral("Soundwave aprende despacio. Drones torpes y basura\nen órbitas casi circulares."),
+        QStringLiteral("Soundwave se adapta en pocos ataques. Drones ágiles\ny órbitas algo ovaladas."),
+        QStringLiteral("Soundwave te lee rápido. Drones certeros y basura\nque cruza todas las órbitas."),
     };
-    const std::array<QColor, 3> colors = {
+    static const std::array<QColor, 3> colors = {
         QColor(80, 220, 120), QColor(250, 200, 40), QColor(230, 80, 80)
     };
 
-    for (std::size_t i = 0; i < DIFFICULTIES.size(); ++i) {
-        const double y = 120 + i * 48;
-        addText(QStringLiteral("[%1]  ").arg(i + 1) + QString::fromUtf8(DIFFICULTIES[i].name),
-                optionFont, colors[i], margin, y);
-        addText(descriptions[i], textFont, HUD_TEXT_COLOR, margin + 150, y);
+    selectedDifficulty = index;
+    for (std::size_t i = 0; i < menuOptions.size(); ++i) {
+        menuOptions[i]->setOpacity(i == index ? 1.0 : 0.35);
     }
-
-    addText(QStringLiteral("A/D girar    W motor    Espacio disparar    P pausa"),
-            textFont, QColor(140, 140, 155), -1, panelHeight - 50);
+    menuMarker->setBrush(colors[index]);
+    menuMarker->setPos(menuOptions[index]->x() - 18, menuOptions[index]->y() + 2);
+    menuDescription->setText(descriptions[index]);
 }
 
 
@@ -1309,9 +1476,17 @@ void OrbitWindow::keyPressEvent(QKeyEvent *event)
         break;
 
     // Teclas de menú, filtradas por estado
-    case Qt::Key_1: if (state == GameState::Menu) startGame(Difficulty::Easy);   break;
-    case Qt::Key_2: if (state == GameState::Menu) startGame(Difficulty::Normal); break;
-    case Qt::Key_3: if (state == GameState::Menu) startGame(Difficulty::Hard);   break;
+    case Qt::Key_Up:
+        if (state == GameState::Menu && selectedDifficulty > 0) selectDifficulty(selectedDifficulty - 1);
+        break;
+    case Qt::Key_Down:
+        if (state == GameState::Menu && selectedDifficulty + 1 < DIFFICULTIES.size()) selectDifficulty(selectedDifficulty + 1);
+        break;
+    // Enter y no Espacio: Espacio quedaría presionado como disparo al arrancar
+    case Qt::Key_Return:
+    case Qt::Key_Enter:
+        if (state == GameState::Menu) startGame(static_cast<Difficulty>(selectedDifficulty));
+        break;
     case Qt::Key_R: if (state == GameState::Over) restartGame(); break;
     case Qt::Key_M: if (state == GameState::Over) showMenu();    break;
     case Qt::Key_P:
