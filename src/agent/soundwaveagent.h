@@ -21,7 +21,7 @@ public:
     static constexpr int SECTORS = 8;                 // la órbita dividida en 8 porciones de 45°
     static constexpr double ORBIT_RADIUS = 340.0;     // px, por fuera de la órbita del satélite
     static constexpr double MOVE_SPEED = 0.6;         // rad/s a lo largo de su órbita
-    static constexpr double LAUNCH_INTERVAL = 8.0;    // s entre drones
+    static constexpr double LAUNCH_INTERVAL = 8.0;    // s entre drones con agresividad 1
     static constexpr double MIN_WEIGHT = 0.2;         // peso de un sector que siempre falla
     static constexpr double MAX_WEIGHT = 2.0;         // peso de un sector que siempre acierta
 
@@ -40,6 +40,7 @@ private:
 
     double angle = 0.0;           // rad, posición actual en su órbita
     int targetSector = 0;         // sector elegido en la última decisión
+    double launchInterval = LAUNCH_INTERVAL;
     double launchCooldown = LAUNCH_INTERVAL;
     bool decisionPending = true;  // true = debe percibir y decidir antes de moverse
 
@@ -71,6 +72,10 @@ public:
 
     // Lanza invalid_argument fuera de (0, 1]
     void setLearningRate(double rate);
+
+    // Fracción del intervalo base entre drones; lo fija la fase de la transmisión.
+    // Lanza invalid_argument si no es positiva
+    void setAggression(double intervalScale);
 
     bool needsDecision() const { return decisionPending; }
     int getTargetSector() const { return targetSector; }

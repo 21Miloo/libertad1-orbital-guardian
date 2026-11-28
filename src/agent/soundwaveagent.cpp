@@ -1,6 +1,7 @@
 #include "soundwaveagent.h"
 
 #include <QRandomGenerator>
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -19,6 +20,17 @@ void SoundwaveAgent::setLearningRate(double rate)
         throw std::invalid_argument("SoundwaveAgent: la tasa de aprendizaje debe estar en (0, 1]");
     }
     learningRate = rate;
+}
+
+
+// Una vez por cambio de fase. Recorta la espera en curso: el cambio se siente ya, no al siguiente dron
+void SoundwaveAgent::setAggression(double intervalScale)
+{
+    if (intervalScale <= 0.0) {
+        throw std::invalid_argument("SoundwaveAgent: la agresividad debe ser positiva");
+    }
+    launchInterval = LAUNCH_INTERVAL * intervalScale;
+    launchCooldown = std::min(launchCooldown, launchInterval);
 }
 
 
@@ -93,7 +105,7 @@ bool SoundwaveAgent::act(double dt)
 
     launchCooldown -= dt;
     if (arrived && launchCooldown <= 0.0) {
-        launchCooldown = LAUNCH_INTERVAL;
+        launchCooldown = launchInterval;
         decisionPending = true;  // después de lanzar vuelve a pensar
         return true;
     }
@@ -120,6 +132,7 @@ void SoundwaveAgent::learn(int sector, bool success)
 void SoundwaveAgent::resetPosition()
 {
     angle = 0.0;
+    launchInterval = LAUNCH_INTERVAL;
     launchCooldown = LAUNCH_INTERVAL;
     decisionPending = true;
 }

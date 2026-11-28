@@ -23,9 +23,11 @@
 #include "core/constants.h"
 #include "core/difficulty.h"
 #include "core/inventory.h"
+#include "core/phases.h"
 #include "objects/projectile.h"
 #include "objects/debris.h"
 #include "objects/drone.h"
+#include "objects/sonicpulse.h"
 #include "agent/soundwaveagent.h"
 #include "audio/gameaudio.h"
 #include "graphics/spacebackdrop.h"
@@ -63,7 +65,6 @@ private:
 
     // Basura espacial
     static constexpr int MAX_DEBRIS = 12;                 // tamaño del pool
-    static constexpr double DEBRIS_SPAWN_INTERVAL = 3.0;  // s entre apariciones
     static constexpr double DEBRIS_MIN_ORBIT = 240.0;     // px, cerca de la órbita del satélite
     static constexpr double DEBRIS_MAX_ORBIT = 360.0;     // px
     static constexpr double SAFE_SPAWN_DISTANCE = 150.0;  // px, no aparecer encima del satélite
@@ -92,6 +93,14 @@ private:
     static constexpr double TITLE_FADE = 0.6;
     static constexpr double TYPE_SPEED = 45.0;      // caracteres/s del dato de Libertad 1
 
+    // Fases: el aviso se lee antes de que llegue el primer pulso
+    static constexpr double BANNER_TIME = 2.8;      // s en pantalla
+    static constexpr double BANNER_FADE = 0.6;      // s de salida
+
+    // Sacudida de cámara: el golpe se siente antes de leerse en la trayectoria
+    static constexpr double SHAKE_TIME = 0.35;      // s
+    static constexpr double SHAKE_AMPLITUDE = 8.0;  // px al inicio; decae lineal a 0
+
     // Vida y choques
     static constexpr double SHIP_RADIUS = 9.0;            // px, círculo que envuelve el triángulo
     static constexpr int SATELLITE_MAX_HEALTH = 5;
@@ -104,6 +113,7 @@ private:
     QGraphicsScene *scene;
     std::unique_ptr<SpaceBackdrop> backdrop;  // necesita la escena: se crea en el constructor
     std::unique_ptr<ExplosionPool> explosions;
+    std::unique_ptr<SonicPulse> pulse;
 
     // Sprites hijos de los ítems lógicos; nullptr = forma vectorial (fallback)
     QGraphicsPixmapItem *shipSprite = nullptr;
@@ -165,7 +175,16 @@ private:
     std::vector<SpaceObject*> spaceObjects;
 
     double fireCooldown = 0.0;                   // s que faltan para poder volver a disparar
-    double debrisTimer = DEBRIS_SPAWN_INTERVAL;  // s que faltan para la siguiente basura
+    double debrisInterval = PHASES[0].debrisInterval;  // s; lo cambia la fase
+    double debrisTimer = PHASES[0].debrisInterval;     // s que faltan para la siguiente basura
+
+    // Fase de la transmisión: índice en PHASES, avanza solo hacia adelante
+    std::size_t phaseIndex = 0;
+    double pulseTimer = 0.0;    // s hasta el próximo pulso
+    double bannerTime = 0.0;    // s que le quedan al aviso; 0 = escondido
+    double shakeTime = 0.0;     // s de sacudida restantes; 0 = cámara quieta
+    QGraphicsSimpleTextItem *phaseBanner;
+    QGraphicsSimpleTextItem *phaseHint;   // hijo del aviso: se desvanece con él
 
     int satelliteHealth = SATELLITE_MAX_HEALTH;
     int shipHealth = SHIP_MAX_HEALTH;
@@ -206,6 +225,11 @@ private:
 
     // Panel padre: un hide() apaga el menú entero; Qt libera los hijos
     QGraphicsRectItem *menuPanel;
+    static constexpr double MENU_OPTION_GAP = 34.0;  // px entre opciones
+    std::array<QGraphicsSimpleTextItem*, 3> menuOptions{};
+    QGraphicsRectItem *menuMarker;
+    QGraphicsSimpleTextItem *menuDescription;
+    std::size_t selectedDifficulty = 1;  // Normal; se recuerda al volver al menú
 
     QGraphicsSimpleTextItem *gameOverTitle;
     QGraphicsSimpleTextItem *gameOverHint;
@@ -235,6 +259,11 @@ private:
     void resetShip();
     void resetSatellite();
     void updateTransmission(double dt);
+    void enterPhase(std::size_t index);
+    void updatePulse(double dt);
+    void updateBanner(double dt);
+    void shake();
+    void updateShake(double dt);
     void endGame(bool victory);
     void showResult(bool victory);
     void createCinematic();
@@ -251,6 +280,7 @@ private:
     void releaseControls();
     void createHud();
     void createMenu();
+    void selectDifficulty(std::size_t index);
     void updateHealthBars();
     void updateTransmissionHud();
     void syncSoundwaveItem();

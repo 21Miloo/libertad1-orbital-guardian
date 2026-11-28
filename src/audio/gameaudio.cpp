@@ -4,14 +4,16 @@
 
 namespace {
 // Mismo orden que GameAudio::Effect
-constexpr std::array<const char *, 5> EFFECT_FILES = {
+constexpr std::array<const char *, 7> EFFECT_FILES = {
     "qrc:/audio/sfx_shot.wav",
     "qrc:/audio/sfx_explosion.wav",
     "qrc:/audio/sfx_hit.wav",
     "qrc:/audio/sfx_victory.wav",
     "qrc:/audio/sfx_defeat.wav",
+    "qrc:/audio/sfx_phase.wav",
+    "qrc:/audio/sfx_pulse.wav",
 };
-constexpr std::array<float, 5> EFFECT_VOLUMES = { 0.35f, 0.7f, 0.6f, 0.7f, 0.7f };
+constexpr std::array<float, 7> EFFECT_VOLUMES = { 0.35f, 0.7f, 0.6f, 0.7f, 0.7f, 0.6f, 0.8f };
 
 constexpr float MUSIC_VOLUME = 0.35f;
 }

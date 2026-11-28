@@ -15,7 +15,7 @@
 class GameAudio {
 
 public:
-    enum class Effect { Shot, Explosion, Hit, Victory, Defeat, Count };
+    enum class Effect { Shot, Explosion, Hit, Victory, Defeat, Phase, Pulse, Count };
 
     GameAudio();
 
