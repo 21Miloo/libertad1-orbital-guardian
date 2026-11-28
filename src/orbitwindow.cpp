@@ -56,6 +56,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     scene->setSceneRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT); // Tamaño del mundo
     scene->setBackgroundBrush(Qt::black); // fondo de la escena negro
     backdrop = std::make_unique<SpaceBackdrop>(*scene);  // estrellas y Luna, 2.5D por parallax
+    explosions = std::make_unique<ExplosionPool>(*scene, sprites);
 
     // Centro de la tierra = es el centro de la escena
     const double centerX = config::WINDOW_WIDTH / 2.0;
@@ -95,8 +96,22 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     halo->setPos(centerX, centerY);
     halo->setZValue(-0.5);
 
+    // Sprite del mapa + velo de terminador encima: la imagen viene plana, la noche la pone el juego
+    // con la misma luz que la Luna y los sprites. Ambos hijos estáticos: costo cero por frame.
+    earthSprite = sprites.attach(earth, Sprite::Earth);
+    if (earthSprite) {
+        QRadialGradient night(QPointF(-EARTH_RADIUS * 0.35, -EARTH_RADIUS * 0.35), EARTH_RADIUS * 1.45);
+        night.setColorAt(0.55, QColor(0, 0, 20, 0));
+        night.setColorAt(1.0, QColor(0, 0, 20, 170));
+        QGraphicsEllipseItem *terminator = new QGraphicsEllipseItem(
+            -EARTH_RADIUS, -EARTH_RADIUS, 2 * EARTH_RADIUS, 2 * EARTH_RADIUS, earth);
+        terminator->setPen(Qt::NoPen);
+        terminator->setBrush(night);
+    }
+
     // --- Satelite ---
     satellite = scene->addEllipse(-SATELLITE_RADIUS, -SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, Qt::NoPen, SATELLITE_COLOR);
+    satelliteSprite = sprites.attach(satellite, Sprite::Satellite);
     resetSatellite(); // estado inicial (la misma función se usa al reintentar)
 
     // --- Línea de predicción ---
@@ -123,6 +138,9 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     shieldItem->setPen(shieldPen);
     shieldItem->setBrush(QColor(120, 220, 255, 35));
     shieldItem->hide();
+
+    shipSprite = sprites.attach(ship, Sprite::Ship);
+    if (shipSprite) shipSprite->setZValue(-1.0);  // bajo su hermano el escudo: la burbuja va por encima
     resetShip(); // posición y velocidad iniciales (la misma función se usa al reaparecer)
 
 
@@ -133,6 +151,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
 
     //Antialiasing
     view->setRenderHint(QPainter:: Antialiasing);
+    view->setRenderHint(QPainter::SmoothPixmapTransform);  // sprites rotados sin dientes de sierra
     // El fondo se mueve cada frame: toda la pantalla cambia igual.
     // Repintar completo ahorra calcular la unión de regiones sucias.
     view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate); //Cuesta procesamiento, hace que los objetos no se vean con bordes de escalera. perdemos un poco de eficiencia por calidad Visual
@@ -150,14 +169,14 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
         projectile = std::make_unique<Projectile>(*scene);
         spaceObjects.push_back(projectile.get());
     }
-    for (std::unique_ptr<Debris> &rock : debris) {
-        rock = std::make_unique<Debris>(*scene);
-        spaceObjects.push_back(rock.get());
+    for (std::size_t i = 0; i < debris.size(); ++i) {
+        debris[i] = std::make_unique<Debris>(*scene, sprites, static_cast<int>(i));  // variantes en rotación
+        spaceObjects.push_back(debris[i].get());
     }
     for (std::unique_ptr<Drone> &drone : drones) {
         // El dron guarda una referencia a la posición del satélite: siempre ve
         // la posición actual sin que la ventana tenga que pasársela cada paso
-        drone = std::make_unique<Drone>(*scene, satellitePosition);
+        drone = std::make_unique<Drone>(*scene, satellitePosition, sprites);
         spaceObjects.push_back(drone.get());
     }
 
@@ -171,6 +190,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
                    << QPointF(-18, 0) << QPointF(-12, -12) << QPointF(8, -12);
     soundwaveItem = scene->addPolygon(soundwaveShape, Qt::NoPen, QColor(110, 60, 180));
     soundwaveItem->setZValue(1);  // encima de la basura que pase por su órbita
+    sprites.attach(soundwaveItem, Sprite::Soundwave);
     syncSoundwaveItem();
 
     createHud();
@@ -204,6 +224,7 @@ void OrbitWindow::updateGame()
     // Mundo congelado: la cinemática solo anima, no simula
     if (state == GameState::Victory) {
         updateVictory(elapsed);
+        explosions->update(elapsed);
         return;
     }
 
@@ -263,8 +284,25 @@ void OrbitWindow::updateGame()
     }
 
     syncSoundwaveItem();
+    updateShipFlame(elapsed);
+    explosions->update(elapsed);
     backdrop->follow(shipPosition - Vector2D(EARTH_X, EARTH_Y), elapsed);
     updateTrajectory();
+}
+
+
+// Motor apagado: frame 0. Encendido: alterna llama corta/larga para que se vea viva.
+// setPixmap solo cuando cambia el frame (~12 veces/s con W, nunca sin W)
+void OrbitWindow::updateShipFlame(double dt)
+{
+    if (!shipSprite) return;
+
+    flameTime += dt;
+    const int frame = !thrusting ? 0 : (static_cast<int>(flameTime / FLAME_FLICKER) % 2 == 0 ? 2 : 1);
+    if (frame == shipFrame) return;
+
+    shipFrame = frame;
+    shipSprite->setPixmap(sprites.frame(Sprite::Ship, frame));
 }
 
 
@@ -326,6 +364,14 @@ void OrbitWindow::applyUpgrades()
     hasShield = inventory.hasUpgrade(PlayerUpgrade::Shield);
     shieldTimer = 0.0;
     setShieldCharged(hasShield);
+
+    const std::array<bool, 3> owned = { doubleShot, hasShield, shipThrust > SHIP_THRUST };
+    if (upgradeIcons[0]) {
+        for (std::size_t i = 0; i < upgradeIcons.size(); ++i) {
+            upgradeIcons[i]->setOpacity(owned[i] ? 1.0 : 0.2);
+        }
+        return;
+    }
 
     QStringList names;
     if (doubleShot) names << QStringLiteral("BLÁSTER");
@@ -445,11 +491,13 @@ void OrbitWindow::checkCollisions()
             updateMemoryArcs();
         } else if (drone->overlaps(satellitePosition, SATELLITE_RADIUS)) {
             drone->deactivate();
+            explosions->spawn(drone->getPosition());
             damageSatellite(Drone::DAMAGE);
             soundwave.learn(sector, true);    // ataque exitoso
             updateMemoryArcs();
         } else if (drone->overlaps(shipPosition, SHIP_RADIUS)) {
             drone->deactivate();
+            explosions->spawn(drone->getPosition());
             damageShip();
             soundwave.learn(sector, false);   // la nave lo bloqueó
             updateMemoryArcs();
@@ -458,6 +506,7 @@ void OrbitWindow::checkCollisions()
                 if (projectile->isActive() && drone->overlaps(*projectile)) {
                     projectile->deactivate();
                     if (drone->takeHit()) {
+                        explosions->spawn(drone->getPosition());
                         audio.play(GameAudio::Effect::Explosion);
                         soundwave.learn(sector, false);  // lo derribaron
                         updateMemoryArcs();
@@ -481,15 +530,18 @@ void OrbitWindow::checkCollisions()
 
         if (rock->overlaps(satellitePosition, SATELLITE_RADIUS)) {
             rock->deactivate();
+            explosions->spawn(rock->getPosition());
             damageSatellite();
         } else if (rock->overlaps(shipPosition, SHIP_RADIUS)) {
             rock->deactivate();
+            explosions->spawn(rock->getPosition());
             damageShip();
         } else {
             for (std::unique_ptr<Projectile> &projectile : projectiles) {
                 if (projectile->isActive() && rock->overlaps(*projectile)) {
                     projectile->deactivate();
                     rock->deactivate();
+                    explosions->spawn(rock->getPosition());
                     audio.play(GameAudio::Effect::Explosion);
                     break;  // un disparo basta, no seguir revisando los demás
                 }
@@ -513,7 +565,7 @@ void OrbitWindow::damageSatellite(int amount)
 
     satelliteHealth = std::max(0, satelliteHealth - amount); // nunca por debajo de 0
     audio.play(GameAudio::Effect::Hit);
-    satellite->setBrush(colorForHealth(SATELLITE_COLOR, satelliteHealth, SATELLITE_MAX_HEALTH));
+    if (!satelliteSprite) satellite->setBrush(colorForHealth(SATELLITE_COLOR, satelliteHealth, SATELLITE_MAX_HEALTH));
     updateHealthBars();
 
     if (satelliteHealth == 0) endGame(false);
@@ -534,7 +586,7 @@ void OrbitWindow::damageShip()
 
     --shipHealth;
     audio.play(GameAudio::Effect::Hit);
-    ship->setBrush(colorForHealth(SHIP_COLOR, shipHealth, SHIP_MAX_HEALTH));
+    if (!shipSprite) ship->setBrush(colorForHealth(SHIP_COLOR, shipHealth, SHIP_MAX_HEALTH));
     updateHealthBars();
 
     if (shipHealth == 0) endGame(false);
@@ -605,16 +657,25 @@ void OrbitWindow::startVictory()
     releaseControls();
 
     for (std::unique_ptr<Projectile> &projectile : projectiles) projectile->deactivate();
+    for (std::unique_ptr<Drone> &drone : drones) {
+        if (!drone->isActive()) continue;
+        explosions->spawn(drone->getPosition());  // sin Soundwave, sus drones revientan
+        drone->deactivate();
+    }
     audio.play(GameAudio::Effect::Explosion);
+    updateShipFlame(0.0);  // releaseControls apagó el motor
 
     trajectory->hide();
     setHudVisible(false);  // el zoom lo escalaría junto con la escena
 
     // El mundo está congelado: posiciones fijas, se calculan una vez
     for (QGraphicsEllipseItem *ring : signalRings) ring->setPos(satellitePosition.x, satellitePosition.y);
+    // Con sprite: Colombia real del mapa. Sin sprite: la cara de la Tierra que mira al satélite
     const Vector2D toSatellite = satellitePosition - Vector2D(EARTH_X, EARTH_Y);
-    const Vector2D spot = toSatellite * (EARTH_RADIUS * 0.55 / ORBIT_RADIUS);
-    colombiaSpot->setPos(spot.x, spot.y);  // cara de la Tierra que mira al satélite
+    const Vector2D spot = earthSprite ? Vector2D(COLOMBIA_X, COLOMBIA_Y)
+                                      : toSatellite * (EARTH_RADIUS * 0.55 / ORBIT_RADIUS);
+    colombiaSpot->setPos(spot.x, spot.y);
+    signalReach = (toSatellite - spot).length();  // los anillos mueren justo sobre Colombia
 
     satelliteGlow->setOpacity(0.0);
     satelliteGlow->show();
@@ -655,14 +716,13 @@ void OrbitWindow::updateVictory(double dt)
         audio.play(GameAudio::Effect::Victory);
         colombiaSpot->show();
     }
-    const double reach = ORBIT_RADIUS - EARTH_RADIUS * 0.55;
     for (std::size_t i = 0; i < signalRings.size(); ++i) {
         const double life = (t - SIGNAL_START - i * RING_INTERVAL) / RING_LIFE;
         const bool alive = life >= 0.0 && life < 1.0;
         signalRings[i]->setVisible(alive);
         if (!alive) continue;
 
-        const double r = reach * life;
+        const double r = signalReach * life;
         signalRings[i]->setRect(-r, -r, 2.0 * r, 2.0 * r);
         signalRings[i]->setOpacity(1.0 - life);
     }
@@ -856,9 +916,11 @@ void OrbitWindow::restartGame()
 {
     satelliteHealth = SATELLITE_MAX_HEALTH;
     shipHealth = SHIP_MAX_HEALTH;
-    satellite->setBrush(SATELLITE_COLOR);
-    ship->setBrush(SHIP_COLOR);
+    // Con sprite el padre no se pinta: el daño se lee en las barras del HUD
+    if (!satelliteSprite) satellite->setBrush(SATELLITE_COLOR);
+    if (!shipSprite) ship->setBrush(SHIP_COLOR);
     updateHealthBars();
+    explosions->clear();
 
     resetSatellite();
     resetShip();
@@ -959,8 +1021,27 @@ void OrbitWindow::createHud()
     difficultyLabel->setBrush(HUD_TEXT_COLOR);
     difficultyLabel->setZValue(hudZ);
 
-    hudItems = { satelliteLabel, shipLabel, upgradesLabel, transmissionBack,
-                 transmissionFill, transmissionLabel, difficultyLabel };
+    // Inventario: un ícono por mejora, apagado si no se tiene. Sin íconos: queda el texto
+    const std::array<Sprite, 3> iconIds = { Sprite::IconBlaster, Sprite::IconShield, Sprite::IconBooster };
+    const bool iconsReady = std::all_of(iconIds.begin(), iconIds.end(),
+                                        [this](Sprite id) { return sprites.has(id); });
+    if (iconsReady) {
+        const double iconGap = 6.0;
+        for (std::size_t i = 0; i < upgradeIcons.size(); ++i) {
+            const QPixmap &icon = sprites.frame(iconIds[i]);
+            upgradeIcons[i] = scene->addPixmap(icon);
+            upgradeIcons[i]->setTransformationMode(Qt::SmoothTransformation);
+            upgradeIcons[i]->setPos(20 + i * (icon.width() + iconGap), 62);
+            upgradeIcons[i]->setZValue(hudZ);
+            hudItems.push_back(upgradeIcons[i]);
+        }
+        upgradesLabel->hide();
+    } else {
+        hudItems.push_back(upgradesLabel);
+    }
+
+    hudItems.insert(hudItems.end(), { satelliteLabel, shipLabel, transmissionBack,
+                                      transmissionFill, transmissionLabel, difficultyLabel });
     hudItems.insert(hudItems.end(), satelliteBars.begin(), satelliteBars.end());
     hudItems.insert(hudItems.end(), shipBars.begin(), shipBars.end());
 

@@ -5,6 +5,7 @@
 #include <QPolygonF>
 
 #include "spaceobject.h"
+#include "graphics/spritelibrary.h"
 
 // Dron de Soundwave. Además de la gravedad tiene un motor que lo empuja
 // hacia su objetivo (seek steering) y aguanta varios disparos.
@@ -18,8 +19,14 @@ private:
     double thrust = 60.0;    // px/s²
     double age = 0.0;        // s desde el lanzamiento
 
+    // Dos looks precalculados y compartidos: recibir daño = cambiar de pixmap
+    QGraphicsPixmapItem *sprite = nullptr;  // nullptr: se dibuja la flecha vectorial
+    QPixmap normalLook;
+    QPixmap hitLook;
+
     static QPolygonF arrowShape();
     Vector2D seek() const;
+    void setDamagedLook(bool damaged);
 
 public:
     static constexpr double RADIUS = 9.0;        // px
@@ -28,7 +35,7 @@ public:
     static constexpr double APPROACH_TIME = 1.2; // s en llegar desde el fondo al plano de juego
     static constexpr double FAR_SCALE = 0.4;     // tamaño aparente al salir de Soundwave
 
-    Drone(QGraphicsScene &scene, const Vector2D &targetPosition);
+    Drone(QGraphicsScene &scene, const Vector2D &targetPosition, const SpriteLibrary &sprites);
 
     // Aparece quieto en la posición dada, con la vida llena
     void launch(const Vector2D &startPosition, int sector);

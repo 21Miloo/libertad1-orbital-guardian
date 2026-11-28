@@ -29,6 +29,8 @@
 #include "agent/soundwaveagent.h"
 #include "audio/gameaudio.h"
 #include "graphics/spacebackdrop.h"
+#include "graphics/spritelibrary.h"
+#include "graphics/explosionpool.h"
 
 
 
@@ -70,7 +72,7 @@ private:
     static constexpr double BLASTER_FIRE_COOLDOWN = 0.16; // s; dos balas por ráfaga
     static constexpr double BLASTER_SPREAD = 6.0;         // grados a cada lado
     static constexpr double BOOSTER_THRUST = 80.0;        // px/s²; supera la gravedad a 200 px (~67)
-    static constexpr double SHIELD_RADIUS = 17.0;         // px
+    static constexpr double SHIELD_RADIUS = 21.0;         // px; envuelve el sprite de la nave
     static constexpr double SHIELD_RECHARGE = 15.0;       // s
 
     // Drones: su comportamiento lo define la dificultad
@@ -96,8 +98,24 @@ private:
     static constexpr int SHIP_MAX_HEALTH = 3;
 
 
+    // Antes que todo lo que dibuja: los pools la reciben en el constructor
+    SpriteLibrary sprites;
+
     QGraphicsScene *scene;
     std::unique_ptr<SpaceBackdrop> backdrop;  // necesita la escena: se crea en el constructor
+    std::unique_ptr<ExplosionPool> explosions;
+
+    // Sprites hijos de los ítems lógicos; nullptr = forma vectorial (fallback)
+    QGraphicsPixmapItem *shipSprite = nullptr;
+    QGraphicsPixmapItem *satelliteSprite = nullptr;
+    QGraphicsPixmapItem *earthSprite = nullptr;
+    static constexpr double COLOMBIA_X = -1.0;   // px desde el centro, medido sobre earth.png
+    static constexpr double COLOMBIA_Y = -17.0;
+    double signalReach = 0.0;   // px del satélite a Colombia; fijo durante la cinemática
+    int shipFrame = 0;          // dirty check de la llama
+    double flameTime = 0.0;     // s; reloj del parpadeo
+    static constexpr double FLAME_FLICKER = 0.08;  // s entre llama corta y larga
+    std::array<QGraphicsPixmapItem*, 3> upgradeIcons{};  // Blaster, Shield, Booster
     QGraphicsView *view;
     QGraphicsEllipseItem *earth;
     QGraphicsEllipseItem *satellite;
@@ -225,6 +243,7 @@ private:
     void updateVictoryCamera(double t);
     void resetCinematic();
     void setHudVisible(bool visible);
+    void updateShipFlame(double dt);
     void startGame(Difficulty chosen);
     void restartGame();
     void showMenu();

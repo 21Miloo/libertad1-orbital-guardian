@@ -1,9 +1,11 @@
 #include "debris.h"
 
-Debris::Debris(QGraphicsScene &scene)
+Debris::Debris(QGraphicsScene &scene, const SpriteLibrary &sprites, int variant)
     : SpaceObject(scene.addPolygon(rockShape(), Qt::NoPen, QColor(140, 130, 120)),  // gris roca
                   RADIUS)
 {
+    static constexpr std::array<Sprite, 3> LOOKS = { Sprite::Debris1, Sprite::Debris2, Sprite::Debris3 };
+    sprites.attach(item, LOOKS[static_cast<std::size_t>(variant) % LOOKS.size()]);
 }
 
 
