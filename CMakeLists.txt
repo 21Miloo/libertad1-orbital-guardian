@@ -28,6 +28,7 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/core/phases.h
 
     src/agent/soundwaveagent.h src/agent/soundwaveagent.cpp
+    src/agent/soundwavememory.h src/agent/soundwavememory.cpp
 
     src/audio/gameaudio.h src/audio/gameaudio.cpp
 

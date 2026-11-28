@@ -70,6 +70,9 @@ public:
     // Prior uniforme: olvida todo lo aprendido
     void resetMemory();
 
+    // Retoma una memoria guardada. Lanza out_of_range si algún peso sale de [MIN, MAX]
+    void setWeights(const std::array<double, SECTORS> &saved);
+
     // Lanza invalid_argument fuera de (0, 1]
     void setLearningRate(double rate);
 

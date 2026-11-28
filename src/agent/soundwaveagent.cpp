@@ -40,6 +40,17 @@ void SoundwaveAgent::resetMemory()
 }
 
 
+void SoundwaveAgent::setWeights(const std::array<double, SECTORS> &saved)
+{
+    for (double weight : saved) {
+        if (weight < MIN_WEIGHT || weight > MAX_WEIGHT) {
+            throw std::out_of_range("SoundwaveAgent::setWeights: peso fuera de [MIN, MAX]");
+        }
+    }
+    weights = saved;
+}
+
+
 // ---------- 1. Percepción ----------
 // Solo se llama justo antes de decidir (una vez cada 8 s), no en cada paso:
 // percibir cuesta dos atan2 y no hace falta hacerlo más seguido.

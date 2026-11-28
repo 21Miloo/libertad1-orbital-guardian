@@ -29,6 +29,7 @@
 #include "objects/drone.h"
 #include "objects/sonicpulse.h"
 #include "agent/soundwaveagent.h"
+#include "agent/soundwavememory.h"
 #include "audio/gameaudio.h"
 #include "graphics/spacebackdrop.h"
 #include "graphics/spritelibrary.h"
@@ -151,6 +152,8 @@ private:
     Vector2D satellitePosition;
     Vector2D satelliteVelocity;
     SoundwaveAgent soundwave; // agente inteligente: decide desde dónde atacar
+    SoundwaveMemory memory;   // lo aprendido, entre sesiones
+    Difficulty currentDifficulty = Difficulty::Normal;
     Vector2D shipPosition;   // px
     Vector2D shipVelocity;   // px/s
     double shipAngle = 90.0; // grados; 0 = derecha, 90 = abajo (y crece hacia abajo)
@@ -229,6 +232,7 @@ private:
     std::array<QGraphicsSimpleTextItem*, 3> menuOptions{};
     QGraphicsRectItem *menuMarker;
     QGraphicsSimpleTextItem *menuDescription;
+    QGraphicsSimpleTextItem *menuMemory;
     std::size_t selectedDifficulty = 1;  // Normal; se recuerda al volver al menú
 
     QGraphicsSimpleTextItem *gameOverTitle;
@@ -288,6 +292,7 @@ private:
     void updateMemoryArcs();
 
     static bool isInsideEarth(const Vector2D &position);
+    static std::filesystem::path memoryFile();
     static bool circlesOverlap(const Vector2D &a, double radiusA,
                                const Vector2D &b, double radiusB);
     static double randomRange(double min, double max);
