@@ -30,6 +30,8 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/audio/gameaudio.h src/audio/gameaudio.cpp
 
     src/graphics/spacebackdrop.h src/graphics/spacebackdrop.cpp
+    src/graphics/spritelibrary.h src/graphics/spritelibrary.cpp
+    src/graphics/explosionpool.h src/graphics/explosionpool.cpp
 )
 
 # Audio embebido en el .exe: sin rutas externas que se rompan al distribuir.
@@ -43,6 +45,13 @@ qt_add_resources(libertad1 "audio"
     BASE "recursos/audio"
     BIG_RESOURCES
     FILES ${AUDIO_FILES})
+
+# Sprites: PNG ya optimizados (~160 KB), mismo esquema que el audio
+file(GLOB SPRITE_FILES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/recursos/sprites/*.png")
+qt_add_resources(libertad1 "sprites"
+    PREFIX "/sprites"
+    BASE "recursos/sprites"
+    FILES ${SPRITE_FILES})
 
 target_include_directories(libertad1 PRIVATE src)
 target_link_libraries(libertad1 PRIVATE Qt6::Widgets Qt6::Multimedia)

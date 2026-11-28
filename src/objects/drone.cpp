@@ -11,10 +11,22 @@ const QColor DAMAGED_COLOR(220, 80, 150);  // rosado: ya recibió un disparo
 }
 
 
-Drone::Drone(QGraphicsScene &scene, const Vector2D &targetPosition)
+Drone::Drone(QGraphicsScene &scene, const Vector2D &targetPosition, const SpriteLibrary &sprites)
     : SpaceObject(scene.addPolygon(arrowShape(), Qt::NoPen, DRONE_COLOR), RADIUS),
       target(targetPosition)
 {
+    sprite = sprites.attach(item, Sprite::Drone);
+    if (sprite) {
+        normalLook = sprites.frame(Sprite::Drone);
+        hitLook = sprites.has(Sprite::DroneHit) ? sprites.frame(Sprite::DroneHit) : normalLook;
+    }
+}
+
+
+void Drone::setDamagedLook(bool damaged)
+{
+    if (sprite) sprite->setPixmap(damaged ? hitLook : normalLook);
+    else item->setBrush(damaged ? DAMAGED_COLOR : DRONE_COLOR);
 }
 
 
@@ -34,7 +46,7 @@ void Drone::launch(const Vector2D &startPosition, int sector)
     health = MAX_HEALTH;
     originSector = sector;
     age = 0.0;
-    item->setBrush(DRONE_COLOR);
+    setDamagedLook(false);
     activate(startPosition, Vector2D());  // arranca quieto; su motor lo acelera
 }
 
@@ -58,7 +70,7 @@ bool Drone::takeHit()
         deactivate();
         return true;
     }
-    item->setBrush(DAMAGED_COLOR);
+    setDamagedLook(true);
     return false;
 }
 
