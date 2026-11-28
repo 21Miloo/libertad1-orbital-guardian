@@ -28,6 +28,7 @@
 #include "objects/drone.h"
 #include "agent/soundwaveagent.h"
 #include "audio/gameaudio.h"
+#include "graphics/spacebackdrop.h"
 
 
 
@@ -86,6 +87,7 @@ private:
 
 
     QGraphicsScene *scene;
+    std::unique_ptr<SpaceBackdrop> backdrop;  // necesita la escena: se crea en el constructor
     QGraphicsView *view;
     QGraphicsEllipseItem *earth;
     QGraphicsEllipseItem *satellite;
