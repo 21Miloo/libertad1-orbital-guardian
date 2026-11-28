@@ -32,6 +32,7 @@ void SpaceObject::activate(const Vector2D &startPosition, const Vector2D &startV
     active = true;
 
     item->setPos(position.x, position.y);
+    item->setOpacity(1.0);  // un objeto reciclado no hereda el desvanecido de la cinemática
     item->show();
 }
 

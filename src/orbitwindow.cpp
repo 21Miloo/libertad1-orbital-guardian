@@ -7,6 +7,7 @@
 #include <QRandomGenerator>
 #include <QFont>
 #include <QRadialGradient>
+#include <QTransform>
 #include <algorithm>
 #include <cmath>
 
@@ -18,6 +19,29 @@ const QColor SHIP_COLOR(220, 220, 230);      // gris claro
 const QColor HUD_TEXT_COLOR(200, 200, 210);
 const QColor BAR_EMPTY_COLOR(60, 60, 70);    // barrita de vida perdida
 const QColor TRANSMISSION_COLOR(120, 200, 255);
+
+const QString MISSION_FACT = QStringLiteral(
+    "Libertad 1 fue el primer satélite colombiano: un CubeSat de 10 cm y 1 kg\n"
+    "construido por la Universidad Sergio Arboleda y lanzado el 17 de abril\n"
+    "de 2007 desde Baikonur, Kazajistán. Hoy su señal llegó a casa.");
+
+// Guion de cámara como datos: retocar la cinemática es editar esta tabla
+enum class Focus { Screen, Satellite, Midpoint };
+struct CameraKey { double time; double zoom; Focus focus; };
+constexpr std::array<CameraKey, 5> CAMERA_KEYS = {{
+    { 0.0, 1.0, Focus::Screen },
+    { 1.5, 1.0, Focus::Screen },     // espera el despeje
+    { 3.5, 1.8, Focus::Satellite },  // acercamiento al satélite
+    { 6.0, 1.3, Focus::Midpoint },   // abre para ver la señal llegar a la Tierra
+    { 7.0, 1.0, Focus::Screen },     // vuelve al plano completo
+}};
+
+// Smoothstep: sale y llega con velocidad cero, sin tirones de cámara
+double progress(double t, double start, double end)
+{
+    const double x = std::clamp((t - start) / (end - start), 0.0, 1.0);
+    return x * x * (3.0 - 2.0 * x);
+}
 }
 
 // Constructor
@@ -150,6 +174,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     syncSoundwaveItem();
 
     createHud();
+    createCinematic();
     createMenu();
     applyUpgrades();     // HUD de mejoras visible ya desde el menú
     updateTrajectory();  // escena completa detrás del menú
@@ -174,6 +199,12 @@ void OrbitWindow::updateGame()
     // Si el juego se congeló, no intentar recuperar todo de golpe
     if (elapsed > config::MAX_FRAME_TIME) {
         elapsed = config::MAX_FRAME_TIME;
+    }
+
+    // Mundo congelado: la cinemática solo anima, no simula
+    if (state == GameState::Victory) {
+        updateVictory(elapsed);
+        return;
     }
 
     accumulator += elapsed;
@@ -532,25 +563,228 @@ void OrbitWindow::resetSatellite()
 }
 
 
-// Ítems precreados: solo cambia el texto, una vez por partida
+// Victoria: el timer sigue vivo para la cinemática. Derrota: cierre inmediato
 void OrbitWindow::endGame(bool victory)
 {
+    if (victory) {
+        startVictory();
+        return;
+    }
+
     timer.stop();
     state = GameState::Over;
-
     audio.stopMusic();
-    audio.play(victory ? GameAudio::Effect::Victory : GameAudio::Effect::Defeat);
+    audio.play(GameAudio::Effect::Defeat);
+    showResult(false);
+    gameOverHint->show();
+}
 
+
+// Ítems precreados: solo cambia el texto, una vez por partida
+void OrbitWindow::showResult(bool victory)
+{
     gameOverTitle->setText(victory ? QStringLiteral("MISIÓN CUMPLIDA") : QStringLiteral("MISIÓN FALLIDA"));
     gameOverTitle->setBrush(victory ? QColor(80, 220, 120) : QColor(220, 40, 40));
     gameOverTitle->setPos((config::WINDOW_WIDTH - gameOverTitle->boundingRect().width()) / 2.0,
                           config::WINDOW_HEIGHT / 2.0 - 140);
     gameOverTitle->show();
+    screenShade->show();
 
     // Victoria: el dato real ocupa el centro y la ayuda baja; derrota: ayuda pegada al título
     missionFact->setVisible(victory);
     gameOverHint->setY(config::WINDOW_HEIGHT / 2.0 + (victory ? -10.0 : -85.0));
-    gameOverHint->show();
+}
+
+
+// Fotograma 0: limpia lo que no debe salir en cámara y fija los puntos de la señal
+void OrbitWindow::startVictory()
+{
+    state = GameState::Victory;
+    cinematicTime = 0.0;
+    typedChars = -1;
+    releaseControls();
+
+    for (std::unique_ptr<Projectile> &projectile : projectiles) projectile->deactivate();
+    audio.play(GameAudio::Effect::Explosion);
+
+    trajectory->hide();
+    setHudVisible(false);  // el zoom lo escalaría junto con la escena
+
+    // El mundo está congelado: posiciones fijas, se calculan una vez
+    for (QGraphicsEllipseItem *ring : signalRings) ring->setPos(satellitePosition.x, satellitePosition.y);
+    const Vector2D toSatellite = satellitePosition - Vector2D(EARTH_X, EARTH_Y);
+    const Vector2D spot = toSatellite * (EARTH_RADIUS * 0.55 / ORBIT_RADIUS);
+    colombiaSpot->setPos(spot.x, spot.y);  // cara de la Tierra que mira al satélite
+
+    satelliteGlow->setOpacity(0.0);
+    satelliteGlow->show();
+    missionFact->setText(QString());
+}
+
+
+// Línea de tiempo por keyframes. Cada tramo solo toca sus ítems mientras está vivo;
+// los eventos puntuales (sonidos, altas y bajas) se disparan al cruzar su marca.
+// Saltar = avanzar el reloj al final: mismo código, mismo estado final.
+void OrbitWindow::updateVictory(double dt)
+{
+    const double previous = cinematicTime;
+    cinematicTime += dt;
+    const double t = cinematicTime;
+    auto reached = [&](double mark) { return previous < mark && t >= mark; };
+
+    // 1. Despeje: lo hostil se desvanece y Soundwave se va al fondo (la llegada del dron, al revés)
+    if (previous < CLEAR_END) {
+        const double fade = 1.0 - progress(t, 0.0, CLEAR_END);
+        for (SpaceObject *object : spaceObjects) {
+            if (object->isActive()) object->setFade(fade);
+        }
+        soundwaveItem->setOpacity(fade);
+        soundwaveItem->setScale(0.3 + 0.7 * fade);
+        for (QGraphicsPathItem *arc : memoryArcs) arc->setOpacity(fade);
+    }
+    if (reached(CLEAR_END)) {
+        for (SpaceObject *object : spaceObjects) object->deactivate();
+    }
+
+    // 2. El satélite se enciende y late
+    satelliteGlow->setOpacity(progress(t, CLEAR_END, SIGNAL_START) * (0.8 + 0.2 * std::sin(8.0 * t)));
+
+    // 3. Transmisión: anillos escalonados que viajan hasta Colombia
+    if (reached(SIGNAL_START)) {
+        audio.stopMusic();
+        audio.play(GameAudio::Effect::Victory);
+        colombiaSpot->show();
+    }
+    const double reach = ORBIT_RADIUS - EARTH_RADIUS * 0.55;
+    for (std::size_t i = 0; i < signalRings.size(); ++i) {
+        const double life = (t - SIGNAL_START - i * RING_INTERVAL) / RING_LIFE;
+        const bool alive = life >= 0.0 && life < 1.0;
+        signalRings[i]->setVisible(alive);
+        if (!alive) continue;
+
+        const double r = reach * life;
+        signalRings[i]->setRect(-r, -r, 2.0 * r, 2.0 * r);
+        signalRings[i]->setOpacity(1.0 - life);
+    }
+    colombiaSpot->setOpacity(progress(t, SIGNAL_START + 0.7, SIGNAL_START + 1.5)
+                             * (0.75 + 0.25 * std::sin(6.0 * t)));
+
+    // 4. Cámara; al cerrar devuelve el plano y entra el título
+    if (previous < CAMERA_END) updateVictoryCamera(t);
+    if (reached(CAMERA_END)) {
+        setHudVisible(true);
+        showResult(true);
+    }
+    if (t < CAMERA_END) return;
+
+    // 5. El dato llega como transmisión: letra por letra, setText solo si cambió
+    const double titleIn = progress(t, CAMERA_END, CAMERA_END + TITLE_FADE);
+    gameOverTitle->setOpacity(titleIn);
+    screenShade->setOpacity(titleIn);
+    const int total = MISSION_FACT.size();
+    const int chars = std::clamp(static_cast<int>((t - CAMERA_END - TITLE_FADE) * TYPE_SPEED), 0, total);
+    if (chars != typedChars) {
+        typedChars = chars;
+        missionFact->setText(MISSION_FACT.left(chars));
+    }
+
+    if (chars == total) {
+        timer.stop();
+        state = GameState::Over;
+        gameOverHint->show();
+    }
+}
+
+
+// Interpola entre los dos keyframes que encierran a t. Foco resuelto en runtime:
+// depende de dónde quedó el satélite.
+void OrbitWindow::updateVictoryCamera(double t)
+{
+    const Vector2D center(EARTH_X, EARTH_Y);
+    auto focusPoint = [&](Focus focus) {
+        switch (focus) {
+        case Focus::Satellite: return satellitePosition;
+        case Focus::Midpoint:  return (satellitePosition + center) * 0.5;
+        default:               return center;
+        }
+    };
+
+    std::size_t k = 1;
+    while (k < CAMERA_KEYS.size() - 1 && t > CAMERA_KEYS[k].time) ++k;
+    const CameraKey &from = CAMERA_KEYS[k - 1];
+    const CameraKey &to = CAMERA_KEYS[k];
+
+    const double p = progress(t, from.time, to.time);
+    const double zoom = from.zoom + (to.zoom - from.zoom) * p;
+    const Vector2D start = focusPoint(from.focus);
+    const Vector2D focus = start + (focusPoint(to.focus) - start) * p;
+
+    view->setTransform(QTransform::fromScale(zoom, zoom));
+    view->centerOn(focus.x, focus.y);
+}
+
+
+// Deja la escena como si la cinemática nunca hubiera ocurrido
+void OrbitWindow::resetCinematic()
+{
+    view->resetTransform();
+    soundwaveItem->setOpacity(1.0);
+    soundwaveItem->setScale(1.0);
+    for (QGraphicsPathItem *arc : memoryArcs) arc->setOpacity(1.0);
+    for (QGraphicsEllipseItem *ring : signalRings) ring->hide();
+    satelliteGlow->hide();
+    colombiaSpot->hide();
+    trajectory->show();
+    gameOverTitle->setOpacity(1.0);
+    screenShade->setOpacity(1.0);
+    screenShade->hide();
+    setHudVisible(true);
+}
+
+
+void OrbitWindow::setHudVisible(bool visible)
+{
+    for (QGraphicsItem *item : hudItems) item->setVisible(visible);
+}
+
+
+// Ítems propios de la cinemática, creados una vez y escondidos
+void OrbitWindow::createCinematic()
+{
+    // Brillo detrás del satélite: hijo, lo sigue sin setPos propio
+    const double glowRadius = 24.0;
+    QRadialGradient glow(QPointF(0, 0), glowRadius);
+    glow.setColorAt(0.0, QColor(255, 230, 120, 220));
+    glow.setColorAt(1.0, QColor(255, 200, 40, 0));
+    satelliteGlow = new QGraphicsEllipseItem(-glowRadius, -glowRadius, 2 * glowRadius, 2 * glowRadius, satellite);
+    satelliteGlow->setPen(Qt::NoPen);
+    satelliteGlow->setBrush(glow);
+    satelliteGlow->setFlag(QGraphicsItem::ItemStacksBehindParent);
+    satelliteGlow->hide();
+
+    // Colombia: punto que recibe la señal, en coordenadas de la Tierra
+    const double spotRadius = 12.0;
+    QRadialGradient spotGlow(QPointF(0, 0), spotRadius);
+    spotGlow.setColorAt(0.0, QColor(255, 240, 150));
+    spotGlow.setColorAt(0.35, QColor(250, 200, 40, 230));
+    spotGlow.setColorAt(1.0, QColor(250, 200, 40, 0));
+    colombiaSpot = new QGraphicsEllipseItem(-spotRadius, -spotRadius, 2 * spotRadius, 2 * spotRadius, earth);
+    colombiaSpot->setPen(Qt::NoPen);
+    colombiaSpot->setBrush(spotGlow);
+    colombiaSpot->hide();
+
+    screenShade = scene->addRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT,
+                                 Qt::NoPen, QColor(0, 0, 0, 150));
+    screenShade->setZValue(9.5);  // sobre el juego, bajo los textos (z 10)
+    screenShade->hide();
+
+    QPen ringPen(TRANSMISSION_COLOR);
+    ringPen.setWidthF(2.0);
+    for (QGraphicsEllipseItem *&ring : signalRings) {
+        ring = scene->addEllipse(0, 0, 0, 0, ringPen, Qt::NoBrush);
+        ring->setZValue(2.0);
+        ring->hide();
+    }
 }
 
 
@@ -560,6 +794,7 @@ void OrbitWindow::setPaused(bool paused)
 {
     state = paused ? GameState::Paused : GameState::Playing;
     pauseLabel->setVisible(paused);
+    screenShade->setVisible(paused);
 
     if (paused) {
         timer.stop();
@@ -610,6 +845,7 @@ void OrbitWindow::showMenu()
     gameOverTitle->hide();
     gameOverHint->hide();
     missionFact->hide();
+    resetCinematic();
     menuPanel->show();
 }
 
@@ -645,6 +881,7 @@ void OrbitWindow::restartGame()
     gameOverHint->hide();
     missionFact->hide();
     pauseLabel->hide();
+    resetCinematic();
 
     applyUpgrades();
     state = GameState::Playing;
@@ -722,6 +959,11 @@ void OrbitWindow::createHud()
     difficultyLabel->setBrush(HUD_TEXT_COLOR);
     difficultyLabel->setZValue(hudZ);
 
+    hudItems = { satelliteLabel, shipLabel, upgradesLabel, transmissionBack,
+                 transmissionFill, transmissionLabel, difficultyLabel };
+    hudItems.insert(hudItems.end(), satelliteBars.begin(), satelliteBars.end());
+    hudItems.insert(hudItems.end(), shipBars.begin(), shipBars.end());
+
     // Mensaje final: oculto hasta endGame
     QFont titleFont;
     titleFont.setPointSize(32);
@@ -745,10 +987,8 @@ void OrbitWindow::createHud()
     QFont factFont;
     factFont.setPointSize(11);
 
-    missionFact = scene->addSimpleText(QStringLiteral(
-        "Libertad 1 fue el primer satélite colombiano: un CubeSat de 10 cm y 1 kg\n"
-        "construido por la Universidad Sergio Arboleda y lanzado el 17 de abril\n"
-        "de 2007 desde Baikonur, Kazajistán. Hoy su señal llegó a casa."), factFont);
+    // Se posiciona con el texto completo: al escribirse letra por letra crece hacia la derecha sin moverse
+    missionFact = scene->addSimpleText(MISSION_FACT, factFont);
     missionFact->setBrush(QColor(250, 200, 40));
     missionFact->setPos((config::WINDOW_WIDTH - missionFact->boundingRect().width()) / 2.0,
                         config::WINDOW_HEIGHT / 2.0 - 80);
@@ -982,7 +1222,10 @@ void OrbitWindow::keyPressEvent(QKeyEvent *event)
     case Qt::Key_A: rotatingLeft = true;  break;
     case Qt::Key_D: rotatingRight = true; break;
     case Qt::Key_W: thrusting = true;     break;
-    case Qt::Key_Space: firing = true;    break;
+    case Qt::Key_Space:
+        firing = true;
+        if (state == GameState::Victory) updateVictory(1000.0);  // saltar: el reloj al final
+        break;
 
     // Teclas de menú, filtradas por estado
     case Qt::Key_1: if (state == GameState::Menu) startGame(Difficulty::Easy);   break;

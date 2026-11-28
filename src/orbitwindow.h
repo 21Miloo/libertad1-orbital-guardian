@@ -80,6 +80,16 @@ private:
     static constexpr double TRANSMISSION_TIME = 90.0;     // s
     static constexpr double TRANSMISSION_BAR_WIDTH = 300.0; // px
 
+    // Cinemática de victoria (s desde que se completa la transmisión)
+    static constexpr double CLEAR_END = 1.5;        // drones, basura y Soundwave se retiran
+    static constexpr double SIGNAL_START = 3.5;     // el satélite transmite
+    static constexpr int SIGNAL_RINGS = 4;
+    static constexpr double RING_INTERVAL = 0.5;
+    static constexpr double RING_LIFE = 1.5;
+    static constexpr double CAMERA_END = 7.0;       // cámara de vuelta: aparece el título
+    static constexpr double TITLE_FADE = 0.6;
+    static constexpr double TYPE_SPEED = 45.0;      // caracteres/s del dato de Libertad 1
+
     // Vida y choques
     static constexpr double SHIP_RADIUS = 9.0;            // px, círculo que envuelve el triángulo
     static constexpr int SATELLITE_MAX_HEALTH = 5;
@@ -143,8 +153,17 @@ private:
     int shipHealth = SHIP_MAX_HEALTH;
 
     // Máquina de estados: gobierna input y loop
-    enum class GameState { Menu, Playing, Paused, Over };
+    enum class GameState { Menu, Playing, Paused, Victory, Over };
     GameState state = GameState::Menu;
+
+    // Cinemática: reutiliza los ítems del juego; solo estos son propios y se crean una vez
+    double cinematicTime = 0.0;   // s
+    int typedChars = -1;          // dirty check del texto que se va escribiendo
+    QGraphicsEllipseItem *satelliteGlow;
+    QGraphicsEllipseItem *colombiaSpot;
+    QGraphicsRectItem *screenShade;  // velo bajo los textos finales y la pausa: legibilidad sobre la Tierra
+    std::array<QGraphicsEllipseItem*, SIGNAL_RINGS> signalRings;
+    std::vector<QGraphicsItem*> hudItems;  // se esconden con el zoom: escalarían con la escena
 
     // Apunta a la tabla constexpr: cambiar de dificultad no copia nada
     const DifficultySettings *difficulty = &settingsFor(Difficulty::Normal);
@@ -199,6 +218,13 @@ private:
     void resetSatellite();
     void updateTransmission(double dt);
     void endGame(bool victory);
+    void showResult(bool victory);
+    void createCinematic();
+    void startVictory();
+    void updateVictory(double dt);
+    void updateVictoryCamera(double t);
+    void resetCinematic();
+    void setHudVisible(bool visible);
     void startGame(Difficulty chosen);
     void restartGame();
     void showMenu();

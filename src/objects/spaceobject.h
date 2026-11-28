@@ -38,6 +38,7 @@ public:
 
     void activate(const Vector2D &startPosition, const Vector2D &startVelocity);
     void deactivate();
+    void setFade(double opacity) { item->setOpacity(opacity); }  // solo cinemáticas; activate la restaura
 
     bool overlaps(const Vector2D &point, double otherRadius) const;
     bool overlaps(const SpaceObject &other) const;
