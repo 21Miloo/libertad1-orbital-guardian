@@ -24,7 +24,20 @@ MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
     player->setTransformOriginPoint(20, 40);
     resize(820, 620);
 
-    player->setBrush(Qt::yellow);
+    // the rectangle is only the hitbox now, the robot is drawn on top
+    player->setPen(Qt::NoPen);
+    player->setBrush(Qt::NoBrush);
+    playerSheet = QPixmap(":/sprites/player_sheet.png");
+    playerSprite = new QGraphicsPixmapItem(player);   // child: it moves and scales with the player
+    playerSprite->setPos(-12, -29);                   // so the feet match the bottom of the hitbox
+
+    // red tint when a drone sees you
+    seenEffect = new QGraphicsColorizeEffect();
+    seenEffect->setColor(Qt::red);
+    seenEffect->setStrength(0.6);
+    seenEffect->setEnabled(false);
+    playerSprite->setGraphicsEffect(seenEffect);
+    updateSprite(false);
 
     timer = new QTimer(this);
     connect(timer, &QTimer::timeout, this, &MainWindow::updateGame);
@@ -51,6 +64,7 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
         newShot.body->setBrush(QColor(255, 140, 0));   // orange
         newShot.velocityX = 8 * facingDirection;
         newShot.velocityY = 0;
+        shootTimer = 15;   // show the shooting frames for a moment
         shots.append(newShot);
     }
 
@@ -180,8 +194,8 @@ void MainWindow::updateGame(){
         drone->updatePosition(player);
         if (drone->canSee(player)) seen = true;
     }
-    if (seen) player->setBrush(Qt::red);
-    else player->setBrush(Qt::yellow);
+    seenEffect->setEnabled(seen);
+    updateSprite(moveX != 0 || moveY != 0);
 
     // if a drone touches you, you lose a life
     // after a hit you get 2 seconds where they can't hurt you
@@ -386,4 +400,31 @@ void MainWindow::loseLife()
     redCard->show();
     blueCard->show();
     for (Pickup &item : pickups) item.body->show();
+}
+
+// picks the frame of the sheet depending on what the robot is doing
+void MainWindow::updateSprite(bool moving)
+{
+    const int w = 109, h = 73;   // size of one frame in the sheet
+    animTick++;
+    int row = 0;
+    int col = 0;
+
+    if (hitCooldown > 90) {             // just got hit
+        row = 3;
+    } else if (shootTimer > 0) {
+        row = 2;
+        col = (shootTimer > 8) ? 1 : 0;   // first the flash, then the arm
+        shootTimer--;
+    } else if (moving) {
+        row = 1;
+        col = (animTick / 8) % 4;
+    } else {
+        col = (animTick / 30) % 2;    // idle, blinks slowly
+    }
+    playerSprite->setPixmap(playerSheet.copy(col * w, row * h, w, h));
+
+    // looking left: flip it around the middle of the robot
+    if (facingDirection == -1) playerSprite->setTransform(QTransform().translate(32, 0).scale(-1, 1).translate(-32, 0));
+    else playerSprite->setTransform(QTransform());
 }

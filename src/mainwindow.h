@@ -9,6 +9,9 @@
 #include <QTimer>
 #include <QGraphicsEllipseItem>
 #include <QGraphicsTextItem>
+#include <QGraphicsPixmapItem>
+#include <QGraphicsColorizeEffect>
+#include <QPixmap>
 #include "entities/labdrone.h"
 #include "entities/door.h"
 #include "entities/pickup.h"
@@ -38,6 +41,11 @@ private:
     QList<LabDrone*> drones;
     int lives = 3;
     int hitCooldown = 0;
+    QGraphicsPixmapItem *playerSprite;
+    QPixmap playerSheet;
+    QGraphicsColorizeEffect *seenEffect;
+    int animTick = 0;
+    int shootTimer = 0;
     QGraphicsTextItem *hudText;
     QList<QGraphicsRectItem*> walls;
     QList<Door> doors;
@@ -59,6 +67,7 @@ private slots:
     void addDoor(int x, int toX, int toY, QString key);
     void showMessage(QString text);
     void loseLife();
+    void updateSprite(bool moving);
     void addPart(int x, int y, SatellitePart part, QString name);
     void addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name);
 public:
