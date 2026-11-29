@@ -4,13 +4,15 @@
 #include <QGraphicsRectItem>
 #include <QGraphicsScene>
 #include <QGraphicsPolygonItem>
+#include <QGraphicsPixmapItem>
+#include <QPixmap>
 
 enum DroneState { PATROL, CHASE };
 
 class LabDrone
 {
 private:
-    QGraphicsRectItem *body;   // the drone's rectangle in the scene
+    QGraphicsRectItem *body;
     double speed;
     int leftLimit;
     int rightLimit;
@@ -18,6 +20,9 @@ private:
     DroneState state;
     int startX;
     int startY;
+    QGraphicsPixmapItem *sprite;
+    QPixmap sheet;
+    int tick = 0;
 public:
     LabDrone(QGraphicsScene *scene, int x, int y, int left, int right);
     void updatePosition(QGraphicsItem *player);

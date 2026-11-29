@@ -7,7 +7,7 @@ struct Door{
     QGraphicsRectItem *body;
     int toX;
     int toY;
-    QString key;   // "" , "red" or "blue"
+    QString key;   // "", "red" or "blue"
 };
 
 #endif // DOOR_H

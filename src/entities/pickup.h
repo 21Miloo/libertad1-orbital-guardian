@@ -4,7 +4,7 @@
 #include <QString>
 #include "core/inventory.h"
 
-// something you can grab: a satellite part or an upgrade
+// a part or upgrade you can pick up
 struct Pickup {
     QGraphicsRectItem *body;
     QString name;

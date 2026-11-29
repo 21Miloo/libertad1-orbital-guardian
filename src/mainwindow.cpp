@@ -4,7 +4,7 @@
 MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
     : QMainWindow(parent), inventory(playerInventory)
 {
-    //we just create the Scene
+    // we just create the scene
     scene = new QGraphicsScene(this);
     scene->setSceneRect(0, 0, 6400, 600);
     scene->setBackgroundBrush(Qt::black);
@@ -24,14 +24,16 @@ MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
     player->setTransformOriginPoint(20, 40);
     resize(820, 620);
 
-    // the rectangle is only the hitbox now, the robot is drawn on top
+    // the square is invisible now, it's just for collisions
     player->setPen(Qt::NoPen);
     player->setBrush(Qt::NoBrush);
     playerSheet = QPixmap(":/sprites/player_sheet.png");
-    playerSprite = new QGraphicsPixmapItem(player);   // child: it moves and scales with the player
-    playerSprite->setPos(-12, -29);                   // so the feet match the bottom of the hitbox
+    playerSprite = new QGraphicsPixmapItem(player);
+    playerSprite->setPos(-12, -29);   // so the feet are at the bottom
+    playerSprite->setTransformOriginPoint(32, 69);
+    playerSprite->setScale(1.35);   // a bit bigger, it grows from the feet
 
-    // red tint when a drone sees you
+    // turns red when a drone sees him
     seenEffect = new QGraphicsColorizeEffect();
     seenEffect->setColor(Qt::red);
     seenEffect->setStrength(0.6);
@@ -61,10 +63,10 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
     if (event->key() == Qt::Key_Space) {
         Shot newShot;
         newShot.body = scene->addEllipse(player->x() + 15, player->y() + 15, 10, 10);
-        newShot.body->setBrush(QColor(255, 140, 0));   // orange
+        newShot.body->setBrush(QColor(255, 140, 0));
         newShot.velocityX = 8 * facingDirection;
         newShot.velocityY = 0;
-        shootTimer = 15;   // show the shooting frames for a moment
+        shootTimer = 15;
         shots.append(newShot);
     }
 
@@ -73,9 +75,9 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
             int missing = 7 - int(inventory.collectedCount());
             if (inventory.isComplete()) {
                 showMessage("¡Nivel completado!");
-                exitDoor->hide();   // so it doesn't fire twice
+                exitDoor->hide();
                 timer->stop();
-                QTimer::singleShot(1500, this, [this]() { emit levelCompleted(); });   // 1.5 s and go
+                QTimer::singleShot(1500, this, [this]() { emit levelCompleted(); });   // wait a bit and go to level 2
             }
             else showMessage("Te faltan " + QString::number(missing) + " piezas");
         }
@@ -102,14 +104,14 @@ void MainWindow::keyReleaseEvent(QKeyEvent *event){
 }
 
 void MainWindow::updateGame(){
-    const int speed = 5;   // pixels per frame
+    const int speed = 5;
     int moveX = 0;
     int moveY = 0;
 
-    if (pressedKeys.contains(Qt::Key_W)) moveY -= speed;   // up (Y grows downward)
-    if (pressedKeys.contains(Qt::Key_S)) moveY += speed;   // down
-    if (pressedKeys.contains(Qt::Key_A)) moveX -= speed;   // left
-    if (pressedKeys.contains(Qt::Key_D)) moveX += speed;   // right
+    if (pressedKeys.contains(Qt::Key_W)) moveY -= speed;
+    if (pressedKeys.contains(Qt::Key_S)) moveY += speed;
+    if (pressedKeys.contains(Qt::Key_A)) moveX -= speed;
+    if (pressedKeys.contains(Qt::Key_D)) moveX += speed;
 
     if (moveX > 0) facingDirection = 1;
     if (moveX < 0) facingDirection = -1;
@@ -118,21 +120,22 @@ void MainWindow::updateGame(){
 
 
 
-    // 2.5D: only the feet collide with the obstacle's footprint on the floor
+    // only the feet hit the bottom of the furniture
     QRectF body = player->sceneBoundingRect();
-    QRectF feetBox(body.left(), body.bottom() - 10, body.width(), 10);   // the last 10 px (his feet)
+    QRectF feetBox(body.left(), body.bottom() - 10, body.width(), 10);
 
     for (QGraphicsRectItem *obstacle : obstacles) {
         QRectF o = obstacle->sceneBoundingRect();
-        QRectF base(o.left(), o.bottom() - 15, o.width(), 15);   // the last 15 px (its footprint)
+        double baseHeight = qMax(15.0, o.height() * 0.35);   // the part that touches the floor
+        QRectF base(o.left(), o.bottom() - baseHeight, o.width(), baseHeight);
 
         if (feetBox.intersects(base)) {
             player->moveBy(-moveX, -moveY);
-            break;   // undo only once
+            break;
         }
     }
 
-    // walls block all of it, not only the bottom like furniture
+    // walls block all of it
     for (QGraphicsRectItem *wall : walls) {
         if (feetBox.intersects(wall->sceneBoundingRect())) {
             player->moveBy(-moveX, -moveY);
@@ -146,39 +149,38 @@ void MainWindow::updateGame(){
     }
 
     player->setZValue(feet);
-    double depth = (feet - floorTop) / (floorBottom - floorTop);   // 0 = back, 1 = front
+    double depth = (feet - floorTop) / (floorBottom - floorTop);   // 0 back, 1 front
     player->setScale(0.7 + 0.3 * depth);
     double shadowWidth = 40 * (0.7 + 0.3 * depth);
     double centerX = player->sceneBoundingRect().center().x();
     shadow->setRect(centerX - shadowWidth / 2, feet - 5, shadowWidth, 10);
     shadow->setZValue(feet - 1);
-    // move every shot; delete the ones that left the scene
-    // (backwards, so removing one doesn't skip the next)
+    // move the shots
     for (int i = shots.size() - 1; i >= 0; i--) {
         Shot &shot = shots[i];
         shot.body->moveBy(shot.velocityX, shot.velocityY);
 
         for (int j = 0; j < obstacles.size(); j++) {
             if (shot.body->collidesWithItem(obstacles[j])) {
-                // 1. undo the move (get it out of the obstacle)
+                // take it out of the furniture
                 shot.body->moveBy(-shot.velocityX, -shot.velocityY);
 
-                // 2. which side did it hit? try moving only in X
+                // try moving only in x to know which side it hit
                 shot.body->moveBy(shot.velocityX, 0);
                 bool hitLeftOrRight = shot.body->collidesWithItem(obstacles[j]);
-                shot.body->moveBy(-shot.velocityX, 0);   // undo the test
+                shot.body->moveBy(-shot.velocityX, 0);
 
-                // 3. bounce: v⊥' = -e · v⊥   (the parallel one stays the same)
+                // bounce: v perpendicular = -e * v
                 if (hitLeftOrRight) {
                     shot.velocityX = -restitution * shot.velocityX;
                 } else {
                     shot.velocityY = -restitution * shot.velocityY;
                 }
-                break;   // already bounced, no need to check the other obstacles
+                break;
             }
         }
 
-        // delete it if it left the scene or is almost stopped < 1 px per frame
+        // delete it if it's out or almost stopped
         bool outOfScene = !scene->sceneRect().intersects(shot.body->sceneBoundingRect());
         bool tooSlow = qAbs(shot.velocityX) < 1 && qAbs(shot.velocityY) < 1;
 
@@ -197,8 +199,8 @@ void MainWindow::updateGame(){
     seenEffect->setEnabled(seen);
     updateSprite(moveX != 0 || moveY != 0);
 
-    // if a drone touches you, you lose a life
-    // after a hit you get 2 seconds where they can't hurt you
+    // if a drone touches him he loses a life
+    // and he gets 2 seconds where nothing hurts him
     if (hitCooldown > 0) {
         hitCooldown--;
         player->setVisible(hitCooldown % 10 < 5);   // blink
@@ -250,30 +252,42 @@ void MainWindow::updateGame(){
 
 void MainWindow::buildMap()
 {
-    // create the obstacles
-    obstacles.append(scene->addRect(150, 320, 120, 40));
-    obstacles.append(scene->addRect(600, 350, 40, 150));
-    obstacles.append(scene->addRect(300, 400, 200, 50));
+    // furniture (name, x, floor y)
+    addFurniture("crate", 150, 380);   // pasillo
+    addFurniture("arm", 450, 400);
+    addFurniture("boxes", 1250, 560);
 
-    for (QGraphicsRectItem *obstacle : obstacles) {
-        obstacle->setBrush(Qt::gray);
-        obstacle->setZValue(obstacle->sceneBoundingRect().bottom());
-    }
+    addFurniture("desk", 2150, 360);   // oficinas
+    addFurniture("desk", 2380, 580);
+    addFurniture("cabinet", 2700, 360);
 
-    // the 5 rooms
-    addRoom(0, 1600);      // pasillo
-    addRoom(2000, 800);    // oficinas
-    addRoom(3200, 800);    // servidores
-    addRoom(4400, 800);    // bodega
-    addRoom(5600, 800);    // sala de pruebas
+    addFurniture("server", 3350, 345);   // servidores
+    addFurniture("server", 3600, 345);
+    addFurniture("server", 3850, 345);
+    addFurniture("console", 3380, 590);
 
-    // doors in the hallway
-    addDoor(300, 2100, 450, "");        // oficinas
-    addDoor(700, 3300, 450, "red");     // servidores
-    addDoor(1100, 4500, 450, "red");    // bodega
+    addFurniture("crate", 4750, 570);   // bodega
+    addFurniture("boxes", 5050, 400);
+    addFurniture("crate", 5080, 590);
+
+    addFurniture("labtable", 5750, 590);   // sala de pruebas
+    addFurniture("console", 5880, 330);
+    addFurniture("arm", 6120, 380);
+
+    // rooms
+    addRoom(0, 1600);   // pasillo
+    addRoom(2000, 800);   // oficinas
+    addRoom(3200, 800);   // servidores
+    addRoom(4400, 800);   // bodega
+    addRoom(5600, 800);   // sala de pruebas
+
+    // hallway doors
+    addDoor(300, 2100, 450, "");   // oficinas
+    addDoor(700, 3300, 450, "red");   // servidores
+    addDoor(1100, 4500, 450, "red");   // bodega
     addDoor(1500, 5700, 450, "blue");   // sala de pruebas
 
-    // doors to go back to the hallway
+    // doors back to the hallway
     addDoor(2040, 300, 320, "");
     addDoor(3240, 700, 320, "");
     addDoor(4440, 1100, 320, "");
@@ -282,41 +296,38 @@ void MainWindow::buildMap()
 
     for (QGraphicsRectItem *wall : walls) wall->setBrush(QColor(40, 40, 60));
 
-    drones.append(new LabDrone(scene, 300, 330, 200, 600));     // pasillo
-    drones.append(new LabDrone(scene, 2300, 400, 2100, 2700));  // oficinas
-    drones.append(new LabDrone(scene, 3300, 350, 3250, 3700));  // servidores
-    drones.append(new LabDrone(scene, 3600, 500, 3400, 3950));  // servidores
-    drones.append(new LabDrone(scene, 4700, 450, 4450, 5150));  // bodega
-    drones.append(new LabDrone(scene, 5800, 350, 5650, 6250));  // sala de pruebas
+    drones.append(new LabDrone(scene, 300, 330, 200, 600));   // pasillo
+    drones.append(new LabDrone(scene, 2300, 400, 2100, 2700));   // oficinas
+    drones.append(new LabDrone(scene, 3300, 350, 3250, 3700));   // servidores
+    drones.append(new LabDrone(scene, 3600, 500, 3400, 3950));   // servidores
+    drones.append(new LabDrone(scene, 4700, 450, 4450, 5150));   // bodega
+    drones.append(new LabDrone(scene, 5800, 350, 5650, 6250));   // sala de pruebas
 
-    // red card in oficinas, blue card in bodega
-    redCard = scene->addRect(2600, 450, 20, 14);
-    redCard->setBrush(Qt::red);
-    blueCard = scene->addRect(5000, 500, 20, 14);
-    blueCard->setBrush(Qt::blue);
+    // cards
+    redCard = addImage(":/sprites/item_card_red.png", 2600, 450, 32);
+    blueCard = addImage(":/sprites/item_card_blue.png", 5000, 500, 32);
 
-    // the 7 satellite parts
-    addPart(900, 480, SatellitePart::Structure, "Estructura");
-    addPart(2350, 360, SatellitePart::OnboardComputer, "Computadora de a bordo");
-    addPart(3450, 380, SatellitePart::CommunicationSystem, "Comunicaciones");
-    addPart(3800, 520, SatellitePart::GuidanceSystem, "Guiado");
-    addPart(4650, 370, SatellitePart::PowerSystem, "Energia");
-    addPart(4900, 420, SatellitePart::ThermalSystem, "Sistema termico");
-    addPart(5900, 400, SatellitePart::PropulsionSystem, "Propulsion");
+    // satellite parts
+    addPart(900, 480, SatellitePart::Structure, "Estructura", "structure");
+    addPart(2350, 360, SatellitePart::OnboardComputer, "Computadora de a bordo", "computer");
+    addPart(3450, 380, SatellitePart::CommunicationSystem, "Comunicaciones", "comms");
+    addPart(3800, 520, SatellitePart::GuidanceSystem, "Guiado", "guidance");
+    addPart(4650, 370, SatellitePart::PowerSystem, "Energia", "power");
+    addPart(4900, 420, SatellitePart::ThermalSystem, "Sistema termico", "thermal");
+    addPart(5900, 400, SatellitePart::PropulsionSystem, "Propulsion", "propulsion");
 
     // upgrades for level 2
     addUpgrade(3600, 450, PlayerUpgrade::Blaster, "Blaster");
     addUpgrade(4600, 530, PlayerUpgrade::Shield, "Escudo");
     addUpgrade(6050, 520, PlayerUpgrade::Booster, "Booster");
 
-    // exit of the level, in sala de pruebas
-    exitDoor = scene->addRect(6300, floorTop - 80, 60, 80);
-    exitDoor->setBrush(Qt::green);
+    // exit
+    exitDoor = addImage(":/sprites/tile_door_exit.png", 6300, floorTop - 80, 0);
 
     messageText = scene->addText("");
     messageText->setDefaultTextColor(Qt::white);
     messageText->setFont(QFont("Arial", 16));
-    messageText->setZValue(1000);   // always on top
+    messageText->setZValue(1000);
 
     hudText = scene->addText("");
     hudText->setDefaultTextColor(Qt::white);
@@ -327,9 +338,14 @@ void MainWindow::buildMap()
 
 void MainWindow::addRoom(int x, int width)
 {
-    scene->addRect(x, 0, width, floorTop)->setBrush(QColor(90, 90, 110));
-    scene->addRect(x, floorTop, width, floorBottom - floorTop)->setBrush(QColor(160, 160, 170));
-    // side walls so you can't walk out of the room
+    // QBrush repeats the image by itself
+    QGraphicsRectItem *backWall = scene->addRect(x, 0, width, floorTop);
+    backWall->setBrush(QBrush(QPixmap(":/sprites/tile_wall.png")));
+    backWall->setPen(Qt::NoPen);
+    QGraphicsRectItem *floor = scene->addRect(x, floorTop, width, floorBottom - floorTop);
+    floor->setBrush(QBrush(QPixmap(":/sprites/tile_floor.png")));
+    floor->setPen(Qt::NoPen);
+    // side walls
     walls.append(scene->addRect(x - 20, floorTop, 20, floorBottom - floorTop));
     walls.append(scene->addRect(x + width, floorTop, 20, floorBottom - floorTop));
 }
@@ -342,39 +358,44 @@ void MainWindow::addDoor(int x, int toX, int toY, QString key)
     door.toY = toY;
     door.key = key;
 
-    // the color tells you which card it needs
-    if (key == "red") door.body->setBrush(Qt::red);
-    else if (key == "blue") door.body->setBrush(Qt::blue);
-    else door.body->setBrush(QColor(120, 80, 40));
+    QString file = ":/sprites/tile_door.png";
+    if (key == "red") file = ":/sprites/tile_door_red.png";
+    else if (key == "blue") file = ":/sprites/tile_door_blue.png";
+    door.body->setPen(Qt::NoPen);
+    QGraphicsPixmapItem *picture = new QGraphicsPixmapItem(QPixmap(file), door.body);
+    picture->setPos(x, floorTop - 80);
     doors.append(door);
 }
 
 void MainWindow::showMessage(QString text)
 {
     messageText->setPlainText(text);
-    messageTimer = 120;   // ~2 seconds
+    messageTimer = 120;   // about 2 seconds
 }
 
-void MainWindow::addPart(int x, int y, SatellitePart part, QString name)
+void MainWindow::addPart(int x, int y, SatellitePart part, QString name, QString icon)
 {
     Pickup item;
-    item.body = scene->addRect(x, y, 20, 20);
-    item.body->setBrush(Qt::yellow);
+    item.body = addImage(":/sprites/item_" + icon + ".png", x, y, 32);
     item.name = name;
     item.isUpgrade = false;
     item.part = part;
-    item.upgrade = PlayerUpgrade::Total;   // not used
+    item.upgrade = PlayerUpgrade::Total;
     pickups.append(item);
 }
 
 void MainWindow::addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name)
 {
+    // same icons as level 2
+    QString icon = "blaster";
+    if (upgrade == PlayerUpgrade::Shield) icon = "shield";
+    if (upgrade == PlayerUpgrade::Booster) icon = "booster";
+
     Pickup item;
-    item.body = scene->addRect(x, y, 20, 20);
-    item.body->setBrush(Qt::green);
+    item.body = addImage(":/sprites/icon_" + icon + ".png", x, y, 32);
     item.name = name;
     item.isUpgrade = true;
-    item.part = SatellitePart::Total;   // not used
+    item.part = SatellitePart::Total;
     item.upgrade = upgrade;
     pickups.append(item);
 }
@@ -382,7 +403,7 @@ void MainWindow::addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name)
 void MainWindow::loseLife()
 {
     lives--;
-    player->setPos(100, 450);   // back to the start of the hallway
+    player->setPos(100, 450);   // back to the start
     hitCooldown = 120;
     for (LabDrone *drone : drones) drone->reset();
 
@@ -391,7 +412,7 @@ void MainWindow::loseLife()
         return;
     }
 
-    // game over: everything starts again
+    // game over, start again
     showMessage("GAME OVER");
     lives = 3;
     inventory.reset();
@@ -402,29 +423,54 @@ void MainWindow::loseLife()
     for (Pickup &item : pickups) item.body->show();
 }
 
-// picks the frame of the sheet depending on what the robot is doing
+// changes the image depending on what he's doing
 void MainWindow::updateSprite(bool moving)
 {
-    const int w = 109, h = 73;   // size of one frame in the sheet
+    const int w = 109, h = 73;   // size of each frame
     animTick++;
     int row = 0;
     int col = 0;
 
-    if (hitCooldown > 90) {             // just got hit
+    if (hitCooldown > 90) {
         row = 3;
     } else if (shootTimer > 0) {
         row = 2;
-        col = (shootTimer > 8) ? 1 : 0;   // first the flash, then the arm
+        col = (shootTimer > 8) ? 1 : 0;
         shootTimer--;
     } else if (moving) {
         row = 1;
         col = (animTick / 8) % 4;
     } else {
-        col = (animTick / 30) % 2;    // idle, blinks slowly
+        col = (animTick / 30) % 2;   // idle
     }
     playerSprite->setPixmap(playerSheet.copy(col * w, row * h, w, h));
 
-    // looking left: flip it around the middle of the robot
+    // flip it if he looks left
     if (facingDirection == -1) playerSprite->setTransform(QTransform().translate(32, 0).scale(-1, 1).translate(-32, 0));
     else playerSprite->setTransform(QTransform());
+}
+
+void MainWindow::addFurniture(QString name, int x, int feetY)
+{
+    QPixmap image(":/sprites/lab_" + name + ".png");
+    image = image.scaled(image.width() * 0.7, image.height() * 0.7, Qt::KeepAspectRatio, Qt::SmoothTransformation);   // they were too big
+    QGraphicsRectItem *box = scene->addRect(x, feetY - image.height(), image.width(), image.height());
+    box->setPen(Qt::NoPen);
+    QGraphicsPixmapItem *sprite = new QGraphicsPixmapItem(image, box);
+    sprite->setPos(x, feetY - image.height());
+    box->setZValue(feetY);
+    obstacles.append(box);
+}
+
+// invisible square with the image on top
+QGraphicsRectItem *MainWindow::addImage(QString file, int x, int y, int size)
+{
+    QPixmap image(file);
+    if (size > 0) image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+
+    QGraphicsRectItem *box = scene->addRect(x, y, image.width(), image.height());
+    box->setPen(Qt::NoPen);
+    QGraphicsPixmapItem *picture = new QGraphicsPixmapItem(image, box);
+    picture->setPos(x, y);
+    return box;
 }

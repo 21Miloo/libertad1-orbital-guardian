@@ -33,8 +33,8 @@ private:
     QTimer *timer;
     QList<QGraphicsRectItem*> obstacles;
     QList<Shot> shots;
-    int facingDirection = 1;   // 1 = right, -1 = left
-    const double restitution = 0.2;   // e: energy shot vs metal furniture
+    int facingDirection = 1;   // 1 right, -1 left
+    const double restitution = 0.2;   // e for the furniture
     const int floorTop = 300;
     const int floorBottom = 600;
     QGraphicsEllipseItem *shadow;
@@ -55,7 +55,7 @@ private:
     QGraphicsRectItem *blueCard;
     QGraphicsTextItem *messageText;
     int messageTimer = 0;
-    Inventory &inventory;   // comes from main, level 2 uses it too
+    Inventory &inventory;   // shared with level 2
     QList<Pickup> pickups;
     QGraphicsRectItem *exitDoor;
 signals:
@@ -68,8 +68,10 @@ private slots:
     void showMessage(QString text);
     void loseLife();
     void updateSprite(bool moving);
-    void addPart(int x, int y, SatellitePart part, QString name);
+    void addPart(int x, int y, SatellitePart part, QString name, QString icon);
+    QGraphicsRectItem *addImage(QString file, int x, int y, int size);
     void addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name);
+    void addFurniture(QString name, int x, int feetY);
 public:
     MainWindow(Inventory &playerInventory, QWidget *parent = nullptr);
     ~MainWindow();
