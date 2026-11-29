@@ -1039,7 +1039,8 @@ void OrbitWindow::startGame(Difficulty chosen)
 }
 
 
-// Over → Menu
+// Over o Paused → Menu. Abandonar no cuenta como partida: ni memoria ni récord.
+// La escena queda limpia detrás del briefing, sin restos congelados de la partida
 void OrbitWindow::showMenu()
 {
     timer.stop();
@@ -1048,7 +1049,13 @@ void OrbitWindow::showMenu()
     gameOverTitle->hide();
     gameOverHint->hide();
     missionFact->hide();
+    pauseLabel->hide();
     results->hide();
+    phaseBanner->hide();
+    bannerTime = 0.0;
+    pulse->clear();
+    explosions->clear();
+    for (SpaceObject *object : spaceObjects) object->deactivate();
     resetCinematic();
     setHudVisible(false);
     selectDifficulty(selectedDifficulty);  // la partida que acaba de terminar ya cuenta
@@ -1233,7 +1240,7 @@ void OrbitWindow::createHud()
                        config::WINDOW_HEIGHT / 2.0 - 140);
     pauseLabel->setZValue(hudZ);
 
-    QGraphicsSimpleTextItem *pauseHint = new QGraphicsSimpleTextItem(QStringLiteral("P: continuar"), pauseLabel);
+    QGraphicsSimpleTextItem *pauseHint = new QGraphicsSimpleTextItem(QStringLiteral("P: continuar    M: menú"), pauseLabel);
     pauseHint->setFont(hintFont);
     pauseHint->setBrush(HUD_TEXT_COLOR);
     pauseHint->setPos((pauseLabel->boundingRect().width() - pauseHint->boundingRect().width()) / 2.0, 60);
@@ -1546,7 +1553,7 @@ void OrbitWindow::keyPressEvent(QKeyEvent *event)
         }
         break;
     case Qt::Key_R: if (state == GameState::Over) restartGame(); break;
-    case Qt::Key_M: if (state == GameState::Over) showMenu();    break;
+    case Qt::Key_M: if (state == GameState::Over || state == GameState::Paused) showMenu(); break;
     case Qt::Key_P:
         if (state == GameState::Playing) setPaused(true);
         else if (state == GameState::Paused) setPaused(false);
