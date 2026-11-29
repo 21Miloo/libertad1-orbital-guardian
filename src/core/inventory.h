@@ -3,58 +3,52 @@
 
 #include <array>
 
-// Usamos un enum con las  piezas en vez de variable para cada una porque nos permite usar el mismo metodo para cada pieza y no tener que crear los mismos metodos para cada piece.
+// Enum y no un bool suelto por pieza: un solo método sirve para todas y Total da el tamaño del arreglo
 enum class SatellitePart {
 
-    Structure,           // 0
-    PowerSystem,         // 1
-    CommunicationSystem, // 2
-    GuidanceSystem,      // 3
-    PropulsionSystem,    // 4
-    OnboardComputer,     // 5
-    ThermalSystem,       // 6
-    Total                // 7
+    Structure,
+    PowerSystem,
+    CommunicationSystem,
+    GuidanceSystem,
+    PropulsionSystem,
+    OnboardComputer,
+    ThermalSystem,
+    Total                // no es pieza: cuenta las anteriores
 
 };
 
 enum class PlayerUpgrade {
 
-    Blaster, // 0
-    Shield, // 1
-    Booster, // 2 (propulsor extra)
-    Total // 3
+    Blaster,   // disparo doble
+    Shield,    // absorbe un golpe y recarga
+    Booster,   // empuje mayor que la gravedad
+    Total
 };
 
 
+// Puente entre niveles: el nivel 1 lo llena, el nivel 2 solo lo lee (const&)
 class Inventory {
 
 private:
 
-    // true: la pieza ya fue recogida.
-    // false: la pieza todavía no ha sido recogida.
-    std::array<bool, static_cast<std::size_t>(SatellitePart::Total)> collectedParts{}; // El {} inicializa todos los elementos en false
-
-    // Arreglo que contiene las mejoras de Bumblebee
+    std::array<bool, static_cast<std::size_t>(SatellitePart::Total)> collectedParts{};   // {}: todo en false
     std::array<bool, static_cast<std::size_t>(PlayerUpgrade::Total)> unlockedUpgrades{};
 
 
 public:
 
-    Inventory(); // Constructor
+    Inventory();
 
-
-    //Metodos para verificar piezas
-
-    void collectPart(SatellitePart part); // el nivel 1, cuando Bumblebee toca una pieza / Lanza std::out_of_range si part == SatellitePart::Total
-    bool isCollected(SatellitePart part) const; // le ponemos el const para asegurarnos que el consultar no modificara su contenido.
-    std::size_t collectedCount() const; // el HUD ("4/7")
-    bool isComplete() const; //  el nivel 1, para saber cuándo pasar al nivel 2
+    // .at() y no []: un índice inválido (p. ej. Total) lanza out_of_range en vez de corromper memoria
+    void collectPart(SatellitePart part);
+    bool isCollected(SatellitePart part) const;
+    std::size_t collectedCount() const;   // HUD "4/7"
+    bool isComplete() const;              // condición para pasar al nivel 2
     void reset();
 
 
-    // Metodos para verificar mejoras
-    void unlockUpgrade(PlayerUpgrade upgrade); // El nivel 1 entrega la mejora cuando Bumblebee la encuentra.
-    bool hasUpgrade(PlayerUpgrade upgrade) const;//  El nivel 2 pregunta, por ejemplo, "¿tiene escudo?" antes de quitarle vida.
+    void unlockUpgrade(PlayerUpgrade upgrade);
+    bool hasUpgrade(PlayerUpgrade upgrade) const;
 
 };
 

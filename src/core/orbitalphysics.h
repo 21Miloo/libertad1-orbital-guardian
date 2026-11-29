@@ -3,30 +3,31 @@
 
 #include "vector2d.h"
 
+// Gravedad de un solo cuerpo central, la Tierra, en unidades de pantalla
 class OrbitalPhysics{
 
 private:
 
     Vector2D center;
-    double gm; // gm -> G * M sale de masa por gravedad (formula de gravitacion universal)
+    double gm;   // G·M en px³/s²: el juego nunca necesita G ni M por separado
 
 public:
 
-    // Constructor por lista de inicializacion
     OrbitalPhysics(const Vector2D& orbitCenter, double gmValue): center(orbitCenter), gm(gmValue) {}
 
-    // Gravedad en un punto. (Devuelve la aceleracion)
+    // a = -GM · r / |r|³
     Vector2D gravityAt(const Vector2D& position) const;
 
-    // Modifica la posicion y velocidad.
-    // extraAcceleration: empuje del motor u otra fuerza aparte de la gravedad (px/s²).
-    // Por defecto (0, 0): el satélite y la basura solo sienten gravedad.
+    // Euler semi-implícito: primero la velocidad, luego la posición con la velocidad nueva.
+    // Conserva la energía en promedio; el explícito haría crecer la órbita en cada vuelta.
+    // extraAcceleration: motor u otra fuerza (px/s²); por defecto, solo gravedad
     void step(Vector2D& position, Vector2D& velocity, double dt,
               const Vector2D& extraAcceleration = Vector2D()) const;
 
-    static double gmForOrbit(double radius, double period); // calcula el GM necesario para que una órbita de ese radio tarde ese periodo.
-    // devuelve la velocidad circular del objeto
-    double circularSpeed(double radius) const;
+    // Kepler, T² = 4π²r³ / GM: el nivel se diseña en segundos por vuelta, no en constantes físicas
+    static double gmForOrbit(double radius, double period);
+
+    double circularSpeed(double radius) const;   // v = √(GM / r)
 
 };
 
