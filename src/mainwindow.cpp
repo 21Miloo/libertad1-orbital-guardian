@@ -1,8 +1,8 @@
 #include "mainwindow.h"
 #include <QDebug>
 
-MainWindow::MainWindow(QWidget *parent)
-    : QMainWindow(parent)
+MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
+    : QMainWindow(parent), inventory(playerInventory)
 {
     //we just create the Scene
     scene = new QGraphicsScene(this);
@@ -55,9 +55,14 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
     }
 
     if (event->key() == Qt::Key_E) {
-        if (player->sceneBoundingRect().intersects(exitDoor->sceneBoundingRect().adjusted(0, 0, 0, 15))) {
+        if (exitDoor->isVisible() && player->sceneBoundingRect().intersects(exitDoor->sceneBoundingRect().adjusted(0, 0, 0, 15))) {
             int missing = 7 - int(inventory.collectedCount());
-            if (inventory.isComplete()) showMessage("¡Nivel completado!");
+            if (inventory.isComplete()) {
+                showMessage("¡Nivel completado!");
+                exitDoor->hide();   // so it doesn't fire twice
+                timer->stop();
+                QTimer::singleShot(1500, this, [this]() { emit levelCompleted(); });   // 1.5 s and go
+            }
             else showMessage("Te faltan " + QString::number(missing) + " piezas");
         }
         for (Door &door : doors) {

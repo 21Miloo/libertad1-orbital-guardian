@@ -47,9 +47,11 @@ private:
     QGraphicsRectItem *blueCard;
     QGraphicsTextItem *messageText;
     int messageTimer = 0;
-    Inventory inventory;
+    Inventory &inventory;   // comes from main, level 2 uses it too
     QList<Pickup> pickups;
     QGraphicsRectItem *exitDoor;
+signals:
+    void levelCompleted();
 private slots:
     void updateGame();
     void buildMap();
@@ -60,7 +62,7 @@ private slots:
     void addPart(int x, int y, SatellitePart part, QString name);
     void addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name);
 public:
-    MainWindow(QWidget *parent = nullptr);
+    MainWindow(Inventory &playerInventory, QWidget *parent = nullptr);
     ~MainWindow();
 
 protected:
