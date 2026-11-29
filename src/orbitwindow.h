@@ -24,6 +24,8 @@
 #include "core/difficulty.h"
 #include "core/inventory.h"
 #include "core/phases.h"
+#include "core/matchstats.h"
+#include "core/recordbook.h"
 #include "objects/projectile.h"
 #include "objects/debris.h"
 #include "objects/drone.h"
@@ -34,6 +36,7 @@
 #include "graphics/spacebackdrop.h"
 #include "graphics/spritelibrary.h"
 #include "graphics/explosionpool.h"
+#include "graphics/resultspanel.h"
 
 
 
@@ -102,6 +105,11 @@ private:
     static constexpr double SHAKE_TIME = 0.35;      // s
     static constexpr double SHAKE_AMPLITUDE = 8.0;  // px al inicio; decae lineal a 0
 
+    // Resultados: debajo del dato de Libertad 1 al ganar, pegados al título al perder
+    static constexpr double RESULTS_Y_VICTORY = 385.0;   // px
+    static constexpr double RESULTS_Y_DEFEAT = 290.0;
+    static constexpr double HINT_GAP = 15.0;
+
     // Vida y choques
     static constexpr double SHIP_RADIUS = 9.0;            // px, círculo que envuelve el triángulo
     static constexpr int SATELLITE_MAX_HEALTH = 5;
@@ -115,6 +123,7 @@ private:
     std::unique_ptr<SpaceBackdrop> backdrop;  // necesita la escena: se crea en el constructor
     std::unique_ptr<ExplosionPool> explosions;
     std::unique_ptr<SonicPulse> pulse;
+    std::unique_ptr<ResultsPanel> results;
 
     // Sprites hijos de los ítems lógicos; nullptr = forma vectorial (fallback)
     QGraphicsPixmapItem *shipSprite = nullptr;
@@ -153,6 +162,8 @@ private:
     Vector2D satelliteVelocity;
     SoundwaveAgent soundwave; // agente inteligente: decide desde dónde atacar
     SoundwaveMemory memory;   // lo aprendido, entre sesiones
+    RecordBook records;       // mejor puntaje por dificultad
+    MatchStats stats;         // contadores de la partida en curso
     Difficulty currentDifficulty = Difficulty::Normal;
     Vector2D shipPosition;   // px
     Vector2D shipVelocity;   // px/s
@@ -292,7 +303,7 @@ private:
     void updateMemoryArcs();
 
     static bool isInsideEarth(const Vector2D &position);
-    static std::filesystem::path memoryFile();
+    static std::filesystem::path dataFile(const char *name);
     static bool circlesOverlap(const Vector2D &a, double radiusA,
                                const Vector2D &b, double radiusB);
     static double randomRange(double min, double max);
