@@ -38,7 +38,7 @@ MainWindow::MainWindow(QWidget *parent)
         obstacle->setZValue(obstacle->sceneBoundingRect().bottom());
     }
 
-    drone = new Drone(scene, 300, 330, 200, 600);
+    drone = new LabDrone(scene, 300, 330, 200, 600);
 
 }
 

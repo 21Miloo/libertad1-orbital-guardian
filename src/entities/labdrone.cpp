@@ -1,7 +1,7 @@
-#include "drone.h"
+#include "labdrone.h"
 #include <QtMath>
 
-Drone::Drone(QGraphicsScene *scene, int x, int y, int left, int right) {
+LabDrone::LabDrone(QGraphicsScene *scene, int x, int y, int left, int right) {
     body = scene->addRect(0, 0, 40, 25);
     body->setPos(x, y);
     body->setBrush(Qt::red);
@@ -18,7 +18,7 @@ Drone::Drone(QGraphicsScene *scene, int x, int y, int left, int right) {
     state = PATROL;
 }
 
-void Drone::updatePosition(QGraphicsItem *player)
+void LabDrone::updatePosition(QGraphicsItem *player)
 {
     // if he sees bumblebee he chases him, if not he patrols
     if (canSee(player)) state = CHASE;
@@ -63,7 +63,7 @@ void Drone::updatePosition(QGraphicsItem *player)
 }
 
 
-bool Drone::canSee(QGraphicsItem *target)
+bool LabDrone::canSee(QGraphicsItem *target)
 {
     return vision->collidesWithItem(target);
 }
