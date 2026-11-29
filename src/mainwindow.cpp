@@ -6,17 +6,19 @@ MainWindow::MainWindow(QWidget *parent)
 {
     //we just create the Scene
     scene = new QGraphicsScene(this);
-    scene->setSceneRect(0, 0, 800, 600);
-
+    scene->setSceneRect(0, 0, 6400, 600);
+    scene->setBackgroundBrush(Qt::black);
     view = new QGraphicsView(scene,this);
     setCentralWidget(view);
+    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-    scene->addRect(0, 0, 800, floorTop);
-    scene->addRect(0, floorTop, 800, floorBottom - floorTop);
+
 
     shadow = scene->addEllipse(0, 0, 40, 10);
     shadow->setBrush(QColor(0, 0, 0, 90));
     shadow->setPen(Qt::NoPen);
+
     player = scene->addRect(0, 0, 40, 40);
     player->setPos(100,450);
     player->setTransformOriginPoint(20, 40);
@@ -28,17 +30,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(timer, &QTimer::timeout, this, &MainWindow::updateGame);
     timer->start(16);
 
-    // create the obstacles
-    obstacles.append(scene->addRect(150, 320, 120, 40));
-    obstacles.append(scene->addRect(600, 350, 40, 150));
-    obstacles.append(scene->addRect(300, 400, 200, 50));
 
-    for (QGraphicsRectItem *obstacle : obstacles) {
-        obstacle->setBrush(Qt::gray);
-        obstacle->setZValue(obstacle->sceneBoundingRect().bottom());
-    }
 
-    drone = new LabDrone(scene, 300, 330, 200, 600);
+
+    buildMap();
 
 }
 
@@ -57,6 +52,23 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
         newShot.velocityX = 8 * facingDirection;
         newShot.velocityY = 0;
         shots.append(newShot);
+    }
+
+    if (event->key() == Qt::Key_E) {
+        if (player->sceneBoundingRect().intersects(exitDoor->sceneBoundingRect().adjusted(0, 0, 0, 15))) {
+            int missing = 7 - int(inventory.collectedCount());
+            if (inventory.isComplete()) showMessage("¡Nivel completado!");
+            else showMessage("Te faltan " + QString::number(missing) + " piezas");
+        }
+        for (Door &door : doors) {
+            if (player->sceneBoundingRect().intersects(door.body->sceneBoundingRect().adjusted(0, 0, 0, 15))) {
+                bool canOpen = door.key == "" || (door.key == "red" && hasRedCard) || (door.key == "blue" && hasBlueCard);
+
+                if (canOpen) player->setPos(door.toX, door.toY);
+                else showMessage(door.key == "red" ? "Necesitas la tarjeta roja" : "Necesitas la tarjeta azul");
+                break;
+            }
+        }
     }
 
     qDebug() << pressedKeys;
@@ -101,6 +113,14 @@ void MainWindow::updateGame(){
         }
     }
 
+    // walls block all of it, not only the bottom like furniture
+    for (QGraphicsRectItem *wall : walls) {
+        if (feetBox.intersects(wall->sceneBoundingRect())) {
+            player->moveBy(-moveX, -moveY);
+            break;
+        }
+    }
+
     double feet = player->sceneBoundingRect().bottom();
     if (feet < floorTop || feet > floorBottom) {
         player->moveBy(-moveX, -moveY);
@@ -139,7 +159,7 @@ void MainWindow::updateGame(){
             }
         }
 
-        // delete it if it left the scene or is almost stopped (< 1 px per frame)
+        // delete it if it left the scene or is almost stopped < 1 px per frame
         bool outOfScene = !scene->sceneRect().intersects(shot.body->sceneBoundingRect());
         bool tooSlow = qAbs(shot.velocityX) < 1 && qAbs(shot.velocityY) < 1;
 
@@ -153,4 +173,159 @@ void MainWindow::updateGame(){
     drone->updatePosition(player);
     if (drone->canSee(player)) player->setBrush(Qt::red);
     else player->setBrush(Qt::yellow);
+
+    if (redCard->isVisible() && player->collidesWithItem(redCard)) {
+        hasRedCard = true;
+        redCard->hide();
+        showMessage("¡Tienes la tarjeta roja!");
+    }
+    if (blueCard->isVisible() && player->collidesWithItem(blueCard)) {
+        hasBlueCard = true;
+        blueCard->hide();
+        showMessage("¡Tienes la tarjeta azul!");
+    }
+
+    for (Pickup &item : pickups) {
+        if (item.body->isVisible() && player->collidesWithItem(item.body)) {
+            item.body->hide();
+            if (item.isUpgrade) {
+                inventory.unlockUpgrade(item.upgrade);
+                showMessage("Mejora: " + item.name);
+            } else {
+                inventory.collectPart(item.part);
+                showMessage("Pieza: " + item.name + " (" + QString::number(inventory.collectedCount()) + "/7)");
+            }
+        }
+    }
+
+    view->centerOn(player);
+
+    // the text follows the camera
+    messageText->setPos(view->mapToScene(20, 20));
+    if (messageTimer > 0) {
+        messageTimer--;
+        if (messageTimer == 0) messageText->setPlainText("");
+    }
+}
+
+
+void MainWindow::buildMap()
+{
+    // create the obstacles
+    obstacles.append(scene->addRect(150, 320, 120, 40));
+    obstacles.append(scene->addRect(600, 350, 40, 150));
+    obstacles.append(scene->addRect(300, 400, 200, 50));
+
+    for (QGraphicsRectItem *obstacle : obstacles) {
+        obstacle->setBrush(Qt::gray);
+        obstacle->setZValue(obstacle->sceneBoundingRect().bottom());
+    }
+
+    // the 5 rooms
+    addRoom(0, 1600);      // pasillo
+    addRoom(2000, 800);    // oficinas
+    addRoom(3200, 800);    // servidores
+    addRoom(4400, 800);    // bodega
+    addRoom(5600, 800);    // sala de pruebas
+
+    // doors in the hallway
+    addDoor(300, 2100, 450, "");        // oficinas
+    addDoor(700, 3300, 450, "red");     // servidores
+    addDoor(1100, 4500, 450, "red");    // bodega
+    addDoor(1500, 5700, 450, "blue");   // sala de pruebas
+
+    // doors to go back to the hallway
+    addDoor(2040, 300, 320, "");
+    addDoor(3240, 700, 320, "");
+    addDoor(4440, 1100, 320, "");
+    addDoor(5640, 1500, 320, "");
+
+
+    for (QGraphicsRectItem *wall : walls) wall->setBrush(QColor(40, 40, 60));
+
+    drone = new LabDrone(scene, 300, 330, 200, 600);
+
+    // red card in oficinas, blue card in bodega
+    redCard = scene->addRect(2600, 450, 20, 14);
+    redCard->setBrush(Qt::red);
+    blueCard = scene->addRect(5000, 500, 20, 14);
+    blueCard->setBrush(Qt::blue);
+
+    // the 7 satellite parts
+    addPart(900, 480, SatellitePart::Structure, "Estructura");
+    addPart(2350, 360, SatellitePart::OnboardComputer, "Computadora de a bordo");
+    addPart(3450, 380, SatellitePart::CommunicationSystem, "Comunicaciones");
+    addPart(3800, 520, SatellitePart::GuidanceSystem, "Guiado");
+    addPart(4650, 370, SatellitePart::PowerSystem, "Energia");
+    addPart(4900, 420, SatellitePart::ThermalSystem, "Sistema termico");
+    addPart(5900, 400, SatellitePart::PropulsionSystem, "Propulsion");
+
+    // upgrades for level 2
+    addUpgrade(3600, 450, PlayerUpgrade::Blaster, "Blaster");
+    addUpgrade(4600, 530, PlayerUpgrade::Shield, "Escudo");
+    addUpgrade(6050, 520, PlayerUpgrade::Booster, "Booster");
+
+    // exit of the level, in sala de pruebas
+    exitDoor = scene->addRect(6300, floorTop - 80, 60, 80);
+    exitDoor->setBrush(Qt::green);
+
+    messageText = scene->addText("");
+    messageText->setDefaultTextColor(Qt::white);
+    messageText->setFont(QFont("Arial", 16));
+    messageText->setZValue(1000);   // always on top
+
+}
+
+void MainWindow::addRoom(int x, int width)
+{
+    scene->addRect(x, 0, width, floorTop)->setBrush(QColor(90, 90, 110));
+    scene->addRect(x, floorTop, width, floorBottom - floorTop)->setBrush(QColor(160, 160, 170));
+    // side walls so you can't walk out of the room
+    walls.append(scene->addRect(x - 20, floorTop, 20, floorBottom - floorTop));
+    walls.append(scene->addRect(x + width, floorTop, 20, floorBottom - floorTop));
+}
+
+void MainWindow::addDoor(int x, int toX, int toY, QString key)
+{
+    Door door;
+    door.body = scene->addRect(x, floorTop - 80, 60, 80);
+    door.toX = toX;
+    door.toY = toY;
+    door.key = key;
+
+    // the color tells you which card it needs
+    if (key == "red") door.body->setBrush(Qt::red);
+    else if (key == "blue") door.body->setBrush(Qt::blue);
+    else door.body->setBrush(QColor(120, 80, 40));
+    doors.append(door);
+}
+
+void MainWindow::showMessage(QString text)
+{
+    messageText->setPlainText(text);
+    messageTimer = 120;   // ~2 seconds
+}
+
+void MainWindow::addPart(int x, int y, SatellitePart part, QString name)
+{
+    Pickup item;
+    item.body = scene->addRect(x, y, 20, 20);
+    item.body->setBrush(Qt::yellow);
+    item.name = name;
+    item.isUpgrade = false;
+    item.part = part;
+    item.upgrade = PlayerUpgrade::Total;   // not used
+    pickups.append(item);
+}
+
+void MainWindow::addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name)
+{
+    Pickup item;
+    item.body = scene->addRect(x, y, 20, 20);
+    item.body->setBrush(Qt::green);
+    item.name = name;
+    item.isUpgrade = true;
+    item.part = SatellitePart::Total;   // not used
+    item.upgrade = upgrade;
+    pickups.append(item);
 }
