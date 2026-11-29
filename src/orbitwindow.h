@@ -156,7 +156,7 @@ private:
     bool shieldCharged = false;
     double shieldTimer = 0.0;   // s hasta recargar
 
-    //traemos nuestra fisica de la orbita la cual incluye la clase vector tambien. Son atributos de la clase
+    // El satélite no es un SpaceObject: no se recicla ni choca como ellos, es estado propio de la ventana
     OrbitalPhysics physics;
     Vector2D satellitePosition;
     Vector2D satelliteVelocity;

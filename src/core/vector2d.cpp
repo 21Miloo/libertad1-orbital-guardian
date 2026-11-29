@@ -3,28 +3,25 @@
 #include <stdexcept>
 
 
-// Operador de Suma
 Vector2D Vector2D::operator+(const Vector2D &other) const {
 
     Vector2D result(x + other.x, y + other.y);
     return result;
 }
 
-// Operador de resta
 Vector2D Vector2D::operator-(const Vector2D &other) const {
 
     Vector2D result(x - other.x, y - other.y);
     return result;
 }
 
-// Operador de multiplicacion (Alargar el vector)
 Vector2D Vector2D::operator*(double scalar) const {
 
     Vector2D result(x * scalar, y * scalar);
     return result;
 }
 
-// Operador de division (acortar el vector)
+// Dividir entre 0 daría inf/NaN que se propagan callados por toda la órbita: mejor fallar aquí
 Vector2D Vector2D::operator/(double scalar) const {
 
     if (scalar == 0.0){
@@ -35,7 +32,6 @@ Vector2D Vector2D::operator/(double scalar) const {
     return result;
 }
 
-// conocer magnitud del vector
 double Vector2D::length() const {
 
    return std::sqrt( (x*x) + (y * y) );

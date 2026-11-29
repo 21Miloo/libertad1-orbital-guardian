@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 
+// Textos con QStringLiteral: el QString queda armado en el ejecutable, sin convertir ni alocar al correr.
 // Colores que se usan en varias funciones. En un namespace sin nombre:
 // solo existen dentro de este .cpp y se construyen una sola vez al arrancar.
 namespace {
@@ -46,7 +47,6 @@ double progress(double t, double start, double end)
 }
 }
 
-// Constructor
 OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMainWindow{parent},
               inventory(playerInventory),
               physics(Vector2D(config:: WINDOW_WIDTH / 2.0, config::WINDOW_HEIGHT / 2.0),
@@ -56,21 +56,21 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
               records(dataFile("records.txt")) {
 
     scene = new QGraphicsScene(this);
-    scene->setItemIndexMethod(QGraphicsScene::NoIndex); //Optimizamos procesamiento -> Sin Arbol BSP
-    scene->setSceneRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT); // Tamaño del mundo
-    scene->setBackgroundBrush(Qt::black); // fondo de la escena negro
+    scene->setItemIndexMethod(QGraphicsScene::NoIndex);   // todo se mueve cada paso: un árbol BSP se reconstruiría sin parar
+    scene->setSceneRect(0, 0, config::WINDOW_WIDTH, config::WINDOW_HEIGHT);   // mundo = ventana: 1 unidad = 1 px
+    scene->setBackgroundBrush(Qt::black);
     backdrop = std::make_unique<SpaceBackdrop>(*scene);  // estrellas y Luna, 2.5D por parallax
     explosions = std::make_unique<ExplosionPool>(*scene, sprites);
     pulse = std::make_unique<SonicPulse>(*scene);
 
-    // Centro de la tierra = es el centro de la escena
+    // La Tierra en el centro: origen de la gravedad y de todas las órbitas
     const double centerX = config::WINDOW_WIDTH / 2.0;
     const double centerY = config::WINDOW_HEIGHT / 2.0;
 
 
-    // Guia de la orbita (circulo punteado)
-    QPen guidePen(QColor(255, 255, 255, 40)); // RGB. le damos un color blanco con transparencia
-    guidePen.setStyle(Qt::DashLine); // Seteamos el estilo de la linea en punteado
+    // Guía de la órbita del satélite: referencia fija para el jugador
+    QPen guidePen(QColor(255, 255, 255, 40));
+    guidePen.setStyle(Qt::DashLine);
 
     QGraphicsEllipseItem *guide = scene->addEllipse(
         -ORBIT_RADIUS, -ORBIT_RADIUS,            // esquina superior izquierda
@@ -114,7 +114,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
         terminator->setBrush(night);
     }
 
-    // --- Satelite ---
+    // --- Satélite ---
     satellite = scene->addEllipse(-SATELLITE_RADIUS, -SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, 2 * SATELLITE_RADIUS, Qt::NoPen, SATELLITE_COLOR);
     satelliteSprite = sprites.attach(satellite, Sprite::Satellite);
     resetSatellite(); // estado inicial (la misma función se usa al reintentar)
@@ -150,21 +150,21 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
 
 
     view = new QGraphicsView(scene, this);
-    view->setFrameShape(QFrame::NoFrame);  // La vista sin borde
-    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff); // Quitamos las barras de desplazamiento de la vista.
-    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff); //
+    view->setFrameShape(QFrame::NoFrame);
+    // La escena cabe entera: no hay nada que desplazar
+    view->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    view->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     view->setFocusPolicy(Qt::NoFocus);  // sin foco la vista no se come las flechas para hacer scroll
 
-    //Antialiasing
     view->setRenderHint(QPainter:: Antialiasing);
     view->setRenderHint(QPainter::SmoothPixmapTransform);  // sprites rotados sin dientes de sierra
     // El fondo se mueve cada frame: toda la pantalla cambia igual.
     // Repintar completo ahorra calcular la unión de regiones sucias.
-    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate); //Cuesta procesamiento, hace que los objetos no se vean con bordes de escalera. perdemos un poco de eficiencia por calidad Visual
+    view->setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
 
-    setCentralWidget(view); // pone la vista como contenido de la ventan
-    setFixedSize(config:: WINDOW_WIDTH, config::WINDOW_HEIGHT); // El jugador no puede cambiar el tamaño de la ventana
-    setWindowTitle(QStringLiteral("Libertad-1 · Nivel 2: Órbita")); // texto de la barra del titulo
+    setCentralWidget(view);
+    setFixedSize(config:: WINDOW_WIDTH, config::WINDOW_HEIGHT);   // HUD y menú están maquetados en px fijos
+    setWindowTitle(QStringLiteral("Libertad-1 · Nivel 2: Órbita"));
 
     // --- Pools de objetos ---
     // Cada objeto se crea con new (make_unique) una sola vez, aquí, escondido.
@@ -1586,12 +1586,3 @@ void OrbitWindow::changeEvent(QEvent *event)
     }
     QMainWindow::changeEvent(event);
 }
-
-
-
-
-
-/////////// Notas ////////////////
-//QStringLiteral arma el QString mientras compilas: el texto ya queda guardado dentro del ejecutable en el formato interno de Qt. Al correr el programa no hay decodificación,
-// ni new, ni copia, mientras que si usamos un string, QT lo convierte en QString y eso hace que Se lean los bytes, Se reserve memoria en el heap para el SString nuevo y
-//Copia los caracteres
