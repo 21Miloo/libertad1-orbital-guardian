@@ -38,7 +38,7 @@ MainWindow::MainWindow(QWidget *parent)
 }
 
 MainWindow::~MainWindow() {
-    delete drone;
+    qDeleteAll(drones);
 }
 
 void MainWindow::keyPressEvent(QKeyEvent *event){
@@ -170,9 +170,27 @@ void MainWindow::updateGame(){
         }
     }
 
-    drone->updatePosition(player);
-    if (drone->canSee(player)) player->setBrush(Qt::red);
+    bool seen = false;
+    for (LabDrone *drone : drones) {
+        drone->updatePosition(player);
+        if (drone->canSee(player)) seen = true;
+    }
+    if (seen) player->setBrush(Qt::red);
     else player->setBrush(Qt::yellow);
+
+    // if a drone touches you, you lose a life
+    // after a hit you get 2 seconds where they can't hurt you
+    if (hitCooldown > 0) {
+        hitCooldown--;
+        player->setVisible(hitCooldown % 10 < 5);   // blink
+    } else {
+        for (LabDrone *drone : drones) {
+            if (drone->touches(player)) {
+                loseLife();
+                break;
+            }
+        }
+    }
 
     if (redCard->isVisible() && player->collidesWithItem(redCard)) {
         hasRedCard = true;
@@ -202,6 +220,8 @@ void MainWindow::updateGame(){
 
     // the text follows the camera
     messageText->setPos(view->mapToScene(20, 20));
+    hudText->setPlainText("Vidas: " + QString::number(lives) + "   Piezas: " + QString::number(inventory.collectedCount()) + "/7");
+    hudText->setPos(view->mapToScene(view->viewport()->width() - 240, 20));
     if (messageTimer > 0) {
         messageTimer--;
         if (messageTimer == 0) messageText->setPlainText("");
@@ -243,7 +263,12 @@ void MainWindow::buildMap()
 
     for (QGraphicsRectItem *wall : walls) wall->setBrush(QColor(40, 40, 60));
 
-    drone = new LabDrone(scene, 300, 330, 200, 600);
+    drones.append(new LabDrone(scene, 300, 330, 200, 600));     // pasillo
+    drones.append(new LabDrone(scene, 2300, 400, 2100, 2700));  // oficinas
+    drones.append(new LabDrone(scene, 3300, 350, 3250, 3700));  // servidores
+    drones.append(new LabDrone(scene, 3600, 500, 3400, 3950));  // servidores
+    drones.append(new LabDrone(scene, 4700, 450, 4450, 5150));  // bodega
+    drones.append(new LabDrone(scene, 5800, 350, 5650, 6250));  // sala de pruebas
 
     // red card in oficinas, blue card in bodega
     redCard = scene->addRect(2600, 450, 20, 14);
@@ -273,6 +298,11 @@ void MainWindow::buildMap()
     messageText->setDefaultTextColor(Qt::white);
     messageText->setFont(QFont("Arial", 16));
     messageText->setZValue(1000);   // always on top
+
+    hudText = scene->addText("");
+    hudText->setDefaultTextColor(Qt::white);
+    hudText->setFont(QFont("Arial", 16));
+    hudText->setZValue(1000);
 
 }
 
@@ -328,4 +358,27 @@ void MainWindow::addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name)
     item.part = SatellitePart::Total;   // not used
     item.upgrade = upgrade;
     pickups.append(item);
+}
+
+void MainWindow::loseLife()
+{
+    lives--;
+    player->setPos(100, 450);   // back to the start of the hallway
+    hitCooldown = 120;
+    for (LabDrone *drone : drones) drone->reset();
+
+    if (lives > 0) {
+        showMessage("¡Te atrapo un dron! Te quedan " + QString::number(lives) + " vidas");
+        return;
+    }
+
+    // game over: everything starts again
+    showMessage("GAME OVER");
+    lives = 3;
+    inventory.reset();
+    hasRedCard = false;
+    hasBlueCard = false;
+    redCard->show();
+    blueCard->show();
+    for (Pickup &item : pickups) item.body->show();
 }

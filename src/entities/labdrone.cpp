@@ -4,6 +4,8 @@
 LabDrone::LabDrone(QGraphicsScene *scene, int x, int y, int left, int right) {
     body = scene->addRect(0, 0, 40, 25);
     body->setPos(x, y);
+    startX = x;
+    startY = y;
     body->setBrush(Qt::red);
     leftLimit=left;
     rightLimit=right;
@@ -66,4 +68,16 @@ void LabDrone::updatePosition(QGraphicsItem *player)
 bool LabDrone::canSee(QGraphicsItem *target)
 {
     return vision->collidesWithItem(target);
+}
+
+bool LabDrone::touches(QGraphicsItem *target)
+{
+    return body->collidesWithItem(target);
+}
+
+// back to where it started patrolling
+void LabDrone::reset()
+{
+    body->setPos(startX, startY);
+    state = PATROL;
 }

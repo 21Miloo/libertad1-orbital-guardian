@@ -35,7 +35,10 @@ private:
     const int floorTop = 300;
     const int floorBottom = 600;
     QGraphicsEllipseItem *shadow;
-    LabDrone *drone;
+    QList<LabDrone*> drones;
+    int lives = 3;
+    int hitCooldown = 0;
+    QGraphicsTextItem *hudText;
     QList<QGraphicsRectItem*> walls;
     QList<Door> doors;
     bool hasRedCard = false;
@@ -53,6 +56,7 @@ private slots:
     void addRoom(int x, int width);
     void addDoor(int x, int toX, int toY, QString key);
     void showMessage(QString text);
+    void loseLife();
     void addPart(int x, int y, SatellitePart part, QString name);
     void addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name);
 public:
