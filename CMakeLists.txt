@@ -14,11 +14,14 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/mainwindow.h src/mainwindow.cpp
 
     src/core/inventory.h src/core/inventory.cpp
+    src/entities/labdrone.h src/entities/labdrone.cpp
     src/core/constants.h
     src/core/difficulty.h
     src/core/vector2d.h src/core/vector2d.cpp
     src/core/orbitalphysics.h src/core/orbitalphysics.cpp
     src/orbitwindow.h src/orbitwindow.cpp
+    src/entities/door.h
+    src/entities/pickup.h
 
     src/objects/spaceobject.h src/objects/spaceobject.cpp
     src/objects/projectile.h src/objects/projectile.cpp

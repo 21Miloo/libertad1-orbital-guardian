@@ -4,7 +4,7 @@
 
 #include "core/inventory.h"
 #include "orbitwindow.h"
-
+#include "mainwindow.h"
 
 int main(int argc, char *argv[])
 {
@@ -15,14 +15,19 @@ int main(int argc, char *argv[])
     // Ojo: Qt no garantiza propagar excepciones a través del event loop;
     // dentro de los slots los datos ya vienen validados (tabla constexpr).
     try {
-        // Inventario de prueba hasta integrar el nivel 1, que es quien lo llena
+        // el nivel 1 llena el inventario y el nivel 2 lo usa
         Inventory inventory;
-        inventory.unlockUpgrade(PlayerUpgrade::Blaster);
-        inventory.unlockUpgrade(PlayerUpgrade::Shield);
-        inventory.unlockUpgrade(PlayerUpgrade::Booster);
+        MainWindow level1(inventory);
 
-        OrbitWindow window(inventory);
-        window.show();
+        // when the lab is done, open level 2 with what you collected
+        QObject::connect(&level1, &MainWindow::levelCompleted, [&]() {
+            level1.hide();
+            OrbitWindow *level2 = new OrbitWindow(inventory);
+            level2->setAttribute(Qt::WA_DeleteOnClose);
+            level2->show();
+        });
+
+        level1.show();
         return app.exec();
     } catch (const std::exception &error) {
         QMessageBox::critical(nullptr, QStringLiteral("Libertad-1"),

@@ -8,7 +8,10 @@
 #include <QGraphicsRectItem>
 #include <QTimer>
 #include <QGraphicsEllipseItem>
-
+#include <QGraphicsTextItem>
+#include "entities/labdrone.h"
+#include "entities/door.h"
+#include "entities/pickup.h"
 struct Shot {
     QGraphicsEllipseItem *body;
     double velocityX;
@@ -32,11 +35,34 @@ private:
     const int floorTop = 300;
     const int floorBottom = 600;
     QGraphicsEllipseItem *shadow;
-
+    QList<LabDrone*> drones;
+    int lives = 3;
+    int hitCooldown = 0;
+    QGraphicsTextItem *hudText;
+    QList<QGraphicsRectItem*> walls;
+    QList<Door> doors;
+    bool hasRedCard = false;
+    bool hasBlueCard = false;
+    QGraphicsRectItem *redCard;
+    QGraphicsRectItem *blueCard;
+    QGraphicsTextItem *messageText;
+    int messageTimer = 0;
+    Inventory &inventory;   // comes from main, level 2 uses it too
+    QList<Pickup> pickups;
+    QGraphicsRectItem *exitDoor;
+signals:
+    void levelCompleted();
 private slots:
     void updateGame();
+    void buildMap();
+    void addRoom(int x, int width);
+    void addDoor(int x, int toX, int toY, QString key);
+    void showMessage(QString text);
+    void loseLife();
+    void addPart(int x, int y, SatellitePart part, QString name);
+    void addUpgrade(int x, int y, PlayerUpgrade upgrade, QString name);
 public:
-    MainWindow(QWidget *parent = nullptr);
+    MainWindow(Inventory &playerInventory, QWidget *parent = nullptr);
     ~MainWindow();
 
 protected:
