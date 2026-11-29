@@ -1,61 +1,32 @@
 #include <QApplication>
-#include <QDebug>
-#include <stdexcept>
-
+#include <QMessageBox>
+#include <exception>
 
 #include "core/inventory.h"
-#include "mainwindow.h"
+#include "orbitwindow.h"
+
 
 int main(int argc, char *argv[])
 {
     QApplication app(argc, argv);
 
-    // Ventana del juego (nivel 1 de prueba: movimiento, disparos y rebote con e)
-    MainWindow window;
-    window.show();
+    // Red de seguridad: un invariante roto al construir el juego (invalid_argument,
+    // out_of_range) se reporta en vez de cerrar sin explicación.
+    // Ojo: Qt no garantiza propagar excepciones a través del event loop;
+    // dentro de los slots los datos ya vienen validados (tabla constexpr).
+    try {
+        // Inventario de prueba hasta integrar el nivel 1, que es quien lo llena
+        Inventory inventory;
+        inventory.unlockUpgrade(PlayerUpgrade::Blaster);
+        inventory.unlockUpgrade(PlayerUpgrade::Shield);
+        inventory.unlockUpgrade(PlayerUpgrade::Booster);
 
-    // ===== Prueba de Inventory (temporal) =====
-    Inventory inventory;
-
-    qDebug() << "Al inicio:" << inventory.collectedCount() << "piezas";
-
-    // 1. TÚ: recoge 2 piezas distintas
-    //    (ej: Structure y PowerSystem)
-
-    inventory.collectPart(SatellitePart:: Structure);
-    inventory.collectPart(SatellitePart:: PowerSystem);
-
-
-    // 2. TÚ: imprime collectedCount() e isComplete()
-    //    (sigue el ejemplo del qDebug de arriba)
-    qDebug() << "Cantidad de " << inventory.collectedCount() << " piezas";
-    qDebug() << "¿Estan completas? : " << inventory.isComplete();
-
-
-
-    // 3. TÚ: recoge OTRA VEZ una de las que ya tenías
-    //    e imprime collectedCount(). ¿Debería cambiar?
-    inventory.collectPart(SatellitePart:: Structure);
-    qDebug() << "Cantidad de " << inventory.collectedCount() << " piezas";
-
-    // 4. TÚ: imprime isCollected() de una pieza que SÍ recogiste
-    //    y de una que NO.
-    bool result = inventory.isCollected(SatellitePart::PowerSystem);
-    qDebug() << result;
-    result = inventory.isCollected(SatellitePart::PropulsionSystem);
-    qDebug() << result;
-
-
-
-    // 6. TÚ: llama reset() e imprime collectedCount()
-    inventory.reset();
-    inventory.collectedCount();
-
-    // ==========================================
-
-
-
-
-
-    return app.exec();
+        OrbitWindow window(inventory);
+        window.show();
+        return app.exec();
+    } catch (const std::exception &error) {
+        QMessageBox::critical(nullptr, QStringLiteral("Libertad-1"),
+                              QStringLiteral("Error inesperado:\n") + QString::fromUtf8(error.what()));
+        return 1;
+    }
 }
