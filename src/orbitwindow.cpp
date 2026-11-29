@@ -9,6 +9,7 @@
 #include <QRadialGradient>
 #include <QLinearGradient>
 #include <QTransform>
+#include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
 
@@ -50,7 +51,8 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
               inventory(playerInventory),
               physics(Vector2D(config:: WINDOW_WIDTH / 2.0, config::WINDOW_HEIGHT / 2.0),
               OrbitalPhysics::gmForOrbit(ORBIT_RADIUS, ORBIT_PERIOD)),
-              soundwave(Vector2D(EARTH_X, EARTH_Y), settingsFor(Difficulty::Normal).learningRate) {
+              soundwave(Vector2D(EARTH_X, EARTH_Y), settingsFor(Difficulty::Normal).learningRate),
+              memory(memoryFile()) {
 
     scene = new QGraphicsScene(this);
     scene->setItemIndexMethod(QGraphicsScene::NoIndex); //Optimizamos procesamiento -> Sin Arbol BSP
@@ -198,6 +200,7 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
 
     createHud();
     createCinematic();
+    memory.load();         // antes del menú: los arcos muestran lo que ya sabe
     createMenu();
     setHudVisible(false);  // el briefing ocupa la esquina del HUD
     applyUpgrades();     // HUD de mejoras visible ya desde el menú
@@ -729,6 +732,10 @@ void OrbitWindow::resetSatellite()
 // Victoria: el timer sigue vivo para la cinemática. Derrota: cierre inmediato
 void OrbitWindow::endGame(bool victory)
 {
+    // Una escritura por partida, fuera del loop. Si falla, el juego sigue sin persistencia
+    memory.record(currentDifficulty, soundwave.getWeights());
+    memory.save();
+
     if (victory) {
         startVictory();
         return;
@@ -997,9 +1004,10 @@ void OrbitWindow::releaseControls()
 void OrbitWindow::startGame(Difficulty chosen)
 {
     difficulty = &settingsFor(chosen);
+    currentDifficulty = chosen;
 
     soundwave.setLearningRate(difficulty->learningRate);
-    soundwave.resetMemory();  // nueva dificultad, memoria limpia
+    soundwave.setWeights(memory.weights(chosen));  // retoma lo aprendido en sesiones anteriores
 
     for (std::unique_ptr<Drone> &drone : drones) {
         drone->setPerformance(difficulty->droneMaxSpeed, difficulty->droneThrust);
@@ -1024,6 +1032,7 @@ void OrbitWindow::showMenu()
     missionFact->hide();
     resetCinematic();
     setHudVisible(false);
+    selectDifficulty(selectedDifficulty);  // la partida que acaba de terminar ya cuenta
     menuPanel->show();
 }
 
@@ -1285,8 +1294,9 @@ void OrbitWindow::createMenu()
     menuMarker->setPen(Qt::NoPen);
 
     menuDescription = addText(QString(), font(11, false), muted, optionTop + 3 * MENU_OPTION_GAP + 10);
+    menuMemory = addText(QString(), font(11, true), QColor(190, 140, 255), optionTop + 3 * MENU_OPTION_GAP + 62);
 
-    addText(QStringLiteral("↑ ↓  elegir        Enter  comenzar"), font(11, true), HUD_TEXT_COLOR, 600);
+    addText(QStringLiteral("↑ ↓  elegir        Enter  comenzar        Supr  borrar memoria"), font(11, true), HUD_TEXT_COLOR, 600);
     addText(QStringLiteral("En juego:  A/D girar   ·   W motor   ·   Espacio disparar   ·   P pausa"),
             font(10, false), muted, 628);
 
@@ -1313,6 +1323,17 @@ void OrbitWindow::selectDifficulty(std::size_t index)
     menuMarker->setBrush(colors[index]);
     menuMarker->setPos(menuOptions[index]->x() - 18, menuOptions[index]->y() + 2);
     menuDescription->setText(descriptions[index]);
+
+    // Los arcos del fondo pasan a mostrar la memoria de esta dificultad
+    const Difficulty difficultyShown = static_cast<Difficulty>(index);
+    soundwave.setWeights(memory.weights(difficultyShown));
+    updateMemoryArcs();
+
+    const int matches = memory.matches(difficultyShown);
+    menuMemory->setText(matches == 0
+        ? QStringLiteral("Soundwave todavía no te conoce en esta dificultad.")
+        : QStringLiteral("Soundwave recuerda %1 %2 contra ti: los arcos marcan por dónde le fue mejor.")
+              .arg(matches).arg(matches == 1 ? QStringLiteral("partida") : QStringLiteral("partidas")));
 }
 
 
@@ -1393,6 +1414,15 @@ void OrbitWindow::updateMemoryArcs()
         pen.setCapStyle(Qt::FlatCap);  // bordes rectos: los espacios entre arcos se ven limpios
         memoryArcs[s]->setPen(pen);
     }
+}
+
+
+// Carpeta de datos del usuario: escribible sin permisos de administrador, a diferencia
+// de la carpeta del .exe instalado. wstring: rutas con tildes o ñ en Windows
+std::filesystem::path OrbitWindow::memoryFile()
+{
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return std::filesystem::path(folder.toStdWString()) / "soundwave_memory.txt";
 }
 
 
@@ -1486,6 +1516,13 @@ void OrbitWindow::keyPressEvent(QKeyEvent *event)
     case Qt::Key_Return:
     case Qt::Key_Enter:
         if (state == GameState::Menu) startGame(static_cast<Difficulty>(selectedDifficulty));
+        break;
+    case Qt::Key_Delete:
+        if (state == GameState::Menu) {
+            memory.forget(static_cast<Difficulty>(selectedDifficulty));
+            memory.save();
+            selectDifficulty(selectedDifficulty);
+        }
         break;
     case Qt::Key_R: if (state == GameState::Over) restartGame(); break;
     case Qt::Key_M: if (state == GameState::Over) showMenu();    break;
