@@ -26,6 +26,8 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/objects/drone.h src/objects/drone.cpp
     src/objects/sonicpulse.h src/objects/sonicpulse.cpp
     src/core/phases.h
+    src/core/matchstats.h
+    src/core/recordbook.h src/core/recordbook.cpp
 
     src/agent/soundwaveagent.h src/agent/soundwaveagent.cpp
     src/agent/soundwavememory.h src/agent/soundwavememory.cpp
@@ -35,6 +37,7 @@ qt_add_executable(libertad1 WIN32 MACOSX_BUNDLE
     src/graphics/spacebackdrop.h src/graphics/spacebackdrop.cpp
     src/graphics/spritelibrary.h src/graphics/spritelibrary.cpp
     src/graphics/explosionpool.h src/graphics/explosionpool.cpp
+    src/graphics/resultspanel.h src/graphics/resultspanel.cpp
 )
 
 # Audio embebido en el .exe: sin rutas externas que se rompan al distribuir.

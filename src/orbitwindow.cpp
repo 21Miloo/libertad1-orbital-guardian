@@ -52,7 +52,8 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
               physics(Vector2D(config:: WINDOW_WIDTH / 2.0, config::WINDOW_HEIGHT / 2.0),
               OrbitalPhysics::gmForOrbit(ORBIT_RADIUS, ORBIT_PERIOD)),
               soundwave(Vector2D(EARTH_X, EARTH_Y), settingsFor(Difficulty::Normal).learningRate),
-              memory(memoryFile()) {
+              memory(dataFile("soundwave_memory.txt")),
+              records(dataFile("records.txt")) {
 
     scene = new QGraphicsScene(this);
     scene->setItemIndexMethod(QGraphicsScene::NoIndex); //Optimizamos procesamiento -> Sin Arbol BSP
@@ -199,8 +200,10 @@ OrbitWindow::OrbitWindow(const Inventory &playerInventory, QWidget *parent): QMa
     syncSoundwaveItem();
 
     createHud();
+    results = std::make_unique<ResultsPanel>(*scene);
     createCinematic();
     memory.load();         // antes del menú: los arcos muestran lo que ya sabe
+    records.load();
     createMenu();
     setHudVisible(false);  // el briefing ocupa la esquina del HUD
     applyUpgrades();     // HUD de mejoras visible ya desde el menú
@@ -464,6 +467,7 @@ void OrbitWindow::launchProjectile(double angleDegrees)
         // Sale de la punta y hereda la velocidad de la nave (marco inercial)
         projectile->launch(shipPosition + direction * 12.0,
                            shipVelocity + direction * Projectile::SPEED);
+        ++stats.shotsFired;
         return;
     }
 }
@@ -619,7 +623,9 @@ void OrbitWindow::checkCollisions()
             for (std::unique_ptr<Projectile> &projectile : projectiles) {
                 if (projectile->isActive() && drone->overlaps(*projectile)) {
                     projectile->deactivate();
+                    ++stats.shotsHit;
                     if (drone->takeHit()) {
+                        ++stats.dronesDestroyed;
                         explosions->spawn(drone->getPosition());
                         audio.play(GameAudio::Effect::Explosion);
                         soundwave.learn(sector, false);  // lo derribaron
@@ -655,6 +661,8 @@ void OrbitWindow::checkCollisions()
                 if (projectile->isActive() && rock->overlaps(*projectile)) {
                     projectile->deactivate();
                     rock->deactivate();
+                    ++stats.shotsHit;
+                    ++stats.debrisDestroyed;
                     explosions->spawn(rock->getPosition());
                     audio.play(GameAudio::Effect::Explosion);
                     break;  // un disparo basta, no seguir revisando los demás
@@ -736,6 +744,14 @@ void OrbitWindow::endGame(bool victory)
     memory.record(currentDifficulty, soundwave.getWeights());
     memory.save();
 
+    stats.victory = victory;
+    stats.transmissionPercent = std::max(0, transmissionPercent);
+    stats.satelliteHealth = satelliteHealth;
+    const int score = stats.score(difficulty->scoreMultiplier);
+    const bool newRecord = records.submit(currentDifficulty, score);
+    if (newRecord) records.save();
+    results->fill(stats, score, records.best(currentDifficulty), newRecord, QString::fromUtf8(difficulty->name));
+
     if (victory) {
         startVictory();
         return;
@@ -747,6 +763,7 @@ void OrbitWindow::endGame(bool victory)
     audio.stopMusic();
     audio.play(GameAudio::Effect::Defeat);
     showResult(false);
+    results->showAt(RESULTS_Y_DEFEAT);
     gameOverHint->show();
 }
 
@@ -761,9 +778,9 @@ void OrbitWindow::showResult(bool victory)
     gameOverTitle->show();
     screenShade->show();
 
-    // Victoria: el dato real ocupa el centro y la ayuda baja; derrota: ayuda pegada al título
+    // Victoria: el dato real ocupa el centro y los resultados bajan; la ayuda siempre al final
     missionFact->setVisible(victory);
-    gameOverHint->setY(config::WINDOW_HEIGHT / 2.0 + (victory ? -10.0 : -85.0));
+    gameOverHint->setY((victory ? RESULTS_Y_VICTORY : RESULTS_Y_DEFEAT) + ResultsPanel::HEIGHT + HINT_GAP);
 }
 
 
@@ -874,6 +891,7 @@ void OrbitWindow::updateVictory(double dt)
     if (chars == total) {
         timer.stop();
         state = GameState::Over;
+        results->showAt(RESULTS_Y_VICTORY);   // primero la historia, después los números
         gameOverHint->show();
     }
 }
@@ -1030,6 +1048,7 @@ void OrbitWindow::showMenu()
     gameOverTitle->hide();
     gameOverHint->hide();
     missionFact->hide();
+    results->hide();
     resetCinematic();
     setHudVisible(false);
     selectDifficulty(selectedDifficulty);  // la partida que acaba de terminar ya cuenta
@@ -1064,6 +1083,7 @@ void OrbitWindow::restartGame()
     accumulator = 0.0;
 
     transmissionTime = 0.0;
+    stats = MatchStats{};
     transmissionPercent = -1;   // invalida la caché del HUD
     updateTransmissionHud();
     enterPhase(0);              // después de resetPosition: fija la agresividad base
@@ -1071,6 +1091,7 @@ void OrbitWindow::restartGame()
     gameOverTitle->hide();
     gameOverHint->hide();
     missionFact->hide();
+    results->hide();
     pauseLabel->hide();
     resetCinematic();
 
@@ -1419,10 +1440,10 @@ void OrbitWindow::updateMemoryArcs()
 
 // Carpeta de datos del usuario: escribible sin permisos de administrador, a diferencia
 // de la carpeta del .exe instalado. wstring: rutas con tildes o ñ en Windows
-std::filesystem::path OrbitWindow::memoryFile()
+std::filesystem::path OrbitWindow::dataFile(const char *name)
 {
     const QString folder = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
-    return std::filesystem::path(folder.toStdWString()) / "soundwave_memory.txt";
+    return std::filesystem::path(folder.toStdWString()) / name;
 }
 
 
