@@ -23,6 +23,7 @@ int main(int argc, char *argv[])
         QObject::connect(&level1, &MainWindow::levelCompleted, [&]() {
             level1.hide();
             OrbitWindow *level2 = new OrbitWindow(inventory);
+            level2->move(level1.pos());   // same place as level 1
             level2->setAttribute(Qt::WA_DeleteOnClose);
             level2->show();
         });
