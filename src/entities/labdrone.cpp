@@ -1,7 +1,9 @@
 #include "labdrone.h"
 #include <QtMath>
+#include <stdexcept>
 
 LabDrone::LabDrone(QGraphicsScene *scene, int x, int y, int left, int right) {
+    if (left >= right) throw std::invalid_argument("LabDrone: the patrol needs left < right");
     body = scene->addRect(0, 0, 40, 25);
     body->setPos(x, y);
     startX = x;
@@ -9,6 +11,7 @@ LabDrone::LabDrone(QGraphicsScene *scene, int x, int y, int left, int right) {
     body->setPen(Qt::NoPen);
     body->setZValue(900);   // it flies so it goes on top
     QPixmap sheet(":/sprites/lab_drone_sheet.png");
+    if (sheet.isNull()) throw std::runtime_error("LabDrone: lab_drone_sheet.png not found");
     for (int i = 0; i < 3; i++) frames[i] = sheet.copy(i * 64, 0, 64, 52);
     sprite = new QGraphicsPixmapItem(body);
     sprite->setPos(-12, -14);
@@ -47,14 +50,14 @@ void LabDrone::updatePosition(QGraphicsItem *player)
     else state = PATROL;
 
     if (state == PATROL) {
-        if (body->x() <= leftLimit) speed = 2;
-        if (body->x() >= rightLimit) speed = -2;
+        if (body->x() <= leftLimit) speed = patrolSpeed;
+        if (body->x() >= rightLimit) speed = -patrolSpeed;
         body->moveBy(speed, 0);
         vision->setBrush(QColor(255, 255, 0, 60));
     }
     else if (state == CHASE) {
-        if (player->x() > body->x()) speed = 2.5;
-        else speed = -2.5;
+        if (player->x() > body->x()) speed = chaseSpeed;
+        else speed = -chaseSpeed;
 
         int moveY = 0;
         if (player->y() > body->y()) moveY = 1;
@@ -119,9 +122,24 @@ void LabDrone::reset()
     sprite->setOpacity(1.0);
 }
 
+void LabDrone::setDifficulty(const LabSettings &settings)
+{
+    if (settings.patrolSpeed <= 0 || settings.chaseSpeed <= 0 || settings.stunFrames <= 0 || settings.visionLength <= 0)
+        throw std::invalid_argument("LabDrone: speeds, stun time and vision must be positive");
+    patrolSpeed = settings.patrolSpeed;
+    chaseSpeed = settings.chaseSpeed;
+    stunFrames = settings.stunFrames;
+    speed = speed < 0 ? -patrolSpeed : patrolSpeed;
+    // longer cone, same shape
+    double half = settings.visionLength * 50.0 / 160.0;
+    QPolygonF cone;
+    cone << QPointF(0, 0) << QPointF(settings.visionLength, -half) << QPointF(settings.visionLength, half);
+    vision->setPolygon(cone);
+}
+
 void LabDrone::stun()
 {
-    stunTimer = 180;   // 3 seconds
+    stunTimer = stunFrames;
     alarmTimer = 0;
     state = PATROL;
     vision->hide();

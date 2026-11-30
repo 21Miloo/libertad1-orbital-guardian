@@ -6,6 +6,7 @@
 #include <QGraphicsPolygonItem>
 #include <QGraphicsPixmapItem>
 #include <QPixmap>
+#include "core/labdifficulty.h"
 
 enum DroneState { PATROL, CHASE };
 
@@ -14,6 +15,9 @@ class LabDrone
 private:
     QGraphicsRectItem *body;
     double speed;
+    double patrolSpeed = 2;
+    double chaseSpeed = 2.5;
+    int stunFrames = 180;
     int leftLimit;
     int rightLimit;
     QGraphicsPolygonItem *vision;
@@ -32,6 +36,7 @@ public:
     bool canSee(QGraphicsItem *target);
     bool touches(QGraphicsItem *target);
     void reset();
+    void setDifficulty(const LabSettings &settings);
     void stun();
     void alert();
     bool isStunned();
