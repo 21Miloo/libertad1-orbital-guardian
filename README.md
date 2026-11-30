@@ -9,5 +9,5 @@ Para jugar se descomprime `ejecutable/Libertad1-OrbitalGuardian-Windows.zip` y s
 
 El informe, los diagramas de clases y el trailer están en `momento-3`.
 
-Trailer en YouTube:
+Trailer en YouTube: https://youtu.be/0un3qlZG40I
 Video del proyecto:
