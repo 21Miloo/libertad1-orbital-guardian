@@ -21,14 +21,23 @@ private:
     int startX;
     int startY;
     QGraphicsPixmapItem *sprite;
-    QPixmap sheet;
+    QPixmap frames[3];   // cut once in the constructor
+    int currentFrame = -1;
     int tick = 0;
+    int stunTimer = 0;    // frames it stays stunned after a shot
+    int alarmTimer = 0;   // frames it keeps chasing because another drone saw him
 public:
     LabDrone(QGraphicsScene *scene, int x, int y, int left, int right);
     void updatePosition(QGraphicsItem *player);
     bool canSee(QGraphicsItem *target);
     bool touches(QGraphicsItem *target);
     void reset();
+    void stun();
+    void alert();
+    bool isStunned();
+    bool isChasing();
+    QGraphicsItem *getBody();
+    int getStartX();
 };
 
 #endif // LABDRONE_H
