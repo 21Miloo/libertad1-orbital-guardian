@@ -9,5 +9,15 @@ Para jugar se descomprime `ejecutable/Libertad1-OrbitalGuardian-Windows.zip` y s
 
 El informe, los diagramas de clases y el trailer están en `momento-3`.
 
-Trailer en YouTube: https://youtu.be/0un3qlZG40I
-Video del proyecto: https://youtu.be/3hZuGo3zTds
+## Videos
+
+- Trailer: https://youtu.be/0un3qlZG40I
+- Video explicativo: https://youtu.be/3hZuGo3zTds
+
+## Créditos de la música
+
+- Menú del nivel 2: *Autobots*, de Steve Jablonsky (banda sonora de *Transformers*, 2007).
+- Partida del nivel 2: *Arrival to Earth*, de Steve Jablonsky (banda sonora de *Transformers*, 2007), en una versión épica de 2025 hecha por terceros.
+- Música del laboratorio y efectos de sonido: hechos para este proyecto.
+
+Proyecto académico sin fines de lucro. *Transformers*, Bumblebee y Soundwave son marcas de Hasbro y la música pertenece a sus autores; este proyecto no está afiliado a ellos.
