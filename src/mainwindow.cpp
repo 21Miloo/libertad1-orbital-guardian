@@ -2,6 +2,15 @@
 #include <QRadialGradient>
 #include <QRandomGenerator>
 #include <QtMath>
+#include <stdexcept>
+
+// a missing sprite would just be invisible, better to say it
+static QPixmap loadSprite(const QString &file)
+{
+    QPixmap image(file);
+    if (image.isNull()) throw std::runtime_error(("sprite not found: " + file).toStdString());
+    return image;
+}
 
 MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
     : QMainWindow(parent), inventory(playerInventory)
@@ -33,7 +42,7 @@ MainWindow::MainWindow(Inventory &playerInventory, QWidget *parent)
     player->setPen(Qt::NoPen);
     player->setBrush(Qt::NoBrush);
     // cut the sheet once: 4 rows (idle, walk, shoot, hit) of 4 columns
-    QPixmap playerSheet(":/sprites/player_sheet.png");
+    QPixmap playerSheet = loadSprite(":/sprites/player_sheet.png");
     for (int row = 0; row < 4; row++) {
         for (int col = 0; col < 4; col++) playerFrames.append(playerSheet.copy(col * 109, row * 73, 109, 73));
     }
@@ -77,14 +86,26 @@ void MainWindow::keyPressEvent(QKeyEvent *event){
     bool up = key == Qt::Key_Up || key == Qt::Key_W;
     bool down = key == Qt::Key_Down || key == Qt::Key_S;
     bool enter = key == Qt::Key_Return || key == Qt::Key_Enter || key == Qt::Key_Space;
+    bool left = key == Qt::Key_Left || key == Qt::Key_A;
+    bool right = key == Qt::Key_Right || key == Qt::Key_D;
 
     if (state == LabState::Title) {
-        if (up) menuIndex = (menuIndex + 2) % 3;
-        if (down) menuIndex = (menuIndex + 1) % 3;
+        if (up) menuIndex = (menuIndex + 3) % 4;
+        if (down) menuIndex = (menuIndex + 1) % 4;
+        // on the difficulty line left/right (or enter) changes it
+        if (menuIndex == 1 && (left || right || enter)) {
+            int d = static_cast<int>(difficulty);
+            d = (d + (left ? 2 : 1)) % 3;
+            difficulty = static_cast<Difficulty>(d);
+            return;
+        }
         if (enter) {
-            if (menuIndex == 0) setState(LabState::Intro);
-            if (menuIndex == 1) setState(LabState::Controls);
-            if (menuIndex == 2) close();
+            if (menuIndex == 0) {
+                applyDifficulty();
+                setState(LabState::Intro);
+            }
+            if (menuIndex == 2) setState(LabState::Controls);
+            if (menuIndex == 3) close();
         }
         return;
     }
@@ -332,7 +353,7 @@ void MainWindow::updatePlaying(){
         drone->updatePosition(player);
         if (drone->canSee(player)) seen = true;
     }
-    if (seen) {
+    if (seen && labSettingsFor(difficulty).alarm) {
         for (LabDrone *drone : drones) {
             if (roomOf(drone->getStartX()) == myRoom) drone->alert();
         }
@@ -443,14 +464,16 @@ void MainWindow::updateScreens()
     if (state == LabState::Title) {
         title = "LIBERTAD-1";
         sub = "NIVEL 1  -  EL LABORATORIO";
-        QStringList options = {"JUGAR", "CONTROLES", "SALIR"};
+        QString level = QString("DIFICULTAD: ") + labSettingsFor(difficulty).name;
+        if (menuIndex == 1) level = "<  " + level + "  >";
+        QStringList options = {"JUGAR", level, "CONTROLES", "SALIR"};
         for (int i = 0; i < menuItems.size(); i++) {
             bool selected = i == menuIndex;
-            menuItems[i]->setText(selected ? "> " + options[i] + " <" : options[i]);
+            menuItems[i]->setText(selected && i != 1 ? "> " + options[i] + " <" : options[i]);
             menuItems[i]->setBrush(selected ? QColor(255, 210, 60) : QColor(200, 200, 210));
-            menuItems[i]->setPos(cx - menuItems[i]->boundingRect().width() / 2, top + 330 + i * 50);
+            menuItems[i]->setPos(cx - menuItems[i]->boundingRect().width() / 2, top + 310 + i * 45);
         }
-        text = "Flechas para elegir, ENTER para aceptar";
+        text = "Flechas para elegir, <- -> dificultad, ENTER para aceptar";
         // flag under the title: yellow is double
         titleFlag[0]->setRect(cx - 150, top + 250, 300, 12);
         titleFlag[1]->setRect(cx - 150, top + 262, 300, 6);
@@ -496,7 +519,8 @@ void MainWindow::updateScreens()
         if (inventory.hasUpgrade(PlayerUpgrade::Shield)) upgrades++;
         if (inventory.hasUpgrade(PlayerUpgrade::Booster)) upgrades++;
         text = "Tiempo             " + clock(frames) + "\n"
-               "Vidas              " + QString::number(lives) + " / 3\n"
+               "Dificultad         " + labSettingsFor(difficulty).name + "\n"
+               "Vidas              " + QString::number(lives) + " / " + QString::number(labSettingsFor(difficulty).lives) + "\n"
                "Piezas             7 / 7\n"
                "Mejoras            " + QString::number(upgrades) + " / 3\n"
                "Drones aturdidos   " + QString::number(stunnedCount) + "\n\n"
@@ -521,7 +545,7 @@ void MainWindow::updateScreens()
     overlayText->setText(text);
     overlayTitle->setPos(cx - overlayTitle->boundingRect().width() / 2, top + 120);
     overlaySub->setPos(cx - overlaySub->boundingRect().width() / 2, top + 200);
-    double textY = state == LabState::Title ? top + 500 : top + 250;
+    double textY = state == LabState::Title ? top + 515 : top + 250;
     overlayText->setPos(cx - overlayText->boundingRect().width() / 2, textY);
 }
 
@@ -538,7 +562,7 @@ void MainWindow::updateHud()
     if (!playing) return;
 
     QString hearts;
-    for (int i = 0; i < 3; i++) hearts += (i < lives) ? "♥ " : "♡ ";
+    for (int i = 0; i < labSettingsFor(difficulty).lives; i++) hearts += (i < lives) ? "♥ " : "♡ ";
     QString cards;
     if (hasRedCard) cards += "  [ROJA]";
     if (hasBlueCard) cards += "  [AZUL]";
@@ -774,7 +798,7 @@ void MainWindow::buildScreens()
     overlaySub = makeText(22, true);
     overlaySub->setBrush(QColor(150, 200, 255));
     overlayText = makeText(20, false);
-    for (int i = 0; i < 3; i++) menuItems.append(makeText(30, true));
+    for (int i = 0; i < 4; i++) menuItems.append(makeText(30, true));
     for (QColor color : {QColor(252, 209, 22), QColor(0, 56, 147), QColor(206, 17, 38)}) {
         QGraphicsRectItem *stripe = scene->addRect(0, 0, 10, 10, Qt::NoPen, color);
         stripe->setZValue(2001);
@@ -802,10 +826,10 @@ void MainWindow::addRoom(int x, int width, QString name, QColor tint)
 
     // QBrush repeats the image by itself
     QGraphicsRectItem *backWall = scene->addRect(x, 0, width, floorTop);
-    backWall->setBrush(QBrush(QPixmap(":/sprites/tile_wall.png")));
+    backWall->setBrush(QBrush(loadSprite(":/sprites/tile_wall.png")));
     backWall->setPen(Qt::NoPen);
     QGraphicsRectItem *floor = scene->addRect(x, floorTop, width, floorBottom - floorTop);
-    floor->setBrush(QBrush(QPixmap(":/sprites/tile_floor.png")));
+    floor->setBrush(QBrush(loadSprite(":/sprites/tile_floor.png")));
     floor->setPen(Qt::NoPen);
     // side walls
     walls.append(scene->addRect(x - 20, floorTop, 20, floorBottom - floorTop));
@@ -824,7 +848,7 @@ void MainWindow::addDoor(int x, int toX, int toY, QString key)
     if (key == "red") file = ":/sprites/tile_door_red.png";
     else if (key == "blue") file = ":/sprites/tile_door_blue.png";
     door.body->setPen(Qt::NoPen);
-    QPixmap image = QPixmap(file).scaled(90, 120, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+    QPixmap image = loadSprite(file).scaled(90, 120, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     QGraphicsPixmapItem *picture = new QGraphicsPixmapItem(image, door.body);
     picture->setPos(x, floorTop - 120);
     doors.append(door);
@@ -893,6 +917,14 @@ void MainWindow::loseLife()
     setState(LabState::GameOver);
 }
 
+// drones and lives follow the chosen difficulty
+void MainWindow::applyDifficulty()
+{
+    const LabSettings &settings = labSettingsFor(difficulty);
+    for (LabDrone *drone : drones) drone->setDifficulty(settings);
+    lives = settings.lives;
+}
+
 // game over, start again
 void MainWindow::resetLevel()
 {
@@ -904,7 +936,7 @@ void MainWindow::resetLevel()
     messageText->setText("");
     messageTimer = 0;
     alarmOn = false;
-    lives = 3;
+    lives = labSettingsFor(difficulty).lives;
     frames = 0;
     stunnedCount = 0;
     inventory.reset();
@@ -951,7 +983,7 @@ void MainWindow::updateSprite(bool moving)
 
 QGraphicsRectItem *MainWindow::addFurniture(QString name, int x, int feetY)
 {
-    QPixmap image(":/sprites/lab_" + name + ".png");
+    QPixmap image = loadSprite(":/sprites/lab_" + name + ".png");
     image = image.scaled(image.width() * 0.7, image.height() * 0.7, Qt::KeepAspectRatio, Qt::SmoothTransformation);   // they were too big
     QGraphicsRectItem *box = scene->addRect(x, feetY - image.height(), image.width(), image.height());
     box->setPen(Qt::NoPen);
@@ -965,7 +997,7 @@ QGraphicsRectItem *MainWindow::addFurniture(QString name, int x, int feetY)
 // invisible square with the image on top
 QGraphicsRectItem *MainWindow::addImage(QString file, int x, int y, int size)
 {
-    QPixmap image(file);
+    QPixmap image = loadSprite(file);
     if (size > 0) image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 
     QGraphicsRectItem *box = scene->addRect(x, y, image.width(), image.height());

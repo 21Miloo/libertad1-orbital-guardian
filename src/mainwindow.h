@@ -91,6 +91,7 @@ private:
     // menus and screens
     LabState state = LabState::Title;
     int menuIndex = 0;
+    Difficulty difficulty = Difficulty::Normal;
     int stateTick = 0;
     QGraphicsRectItem *overlay;
     QGraphicsSimpleTextItem *overlayTitle;
@@ -145,6 +146,7 @@ private:
     void showMessage(QString text);
     void loseLife();
     void resetLevel();
+    void applyDifficulty();
     void updateSprite(bool moving);
     int addPart(int x, int y, SatellitePart part, QString name, QString icon);
     void addHiddenPart(QGraphicsRectItem *furniture, SatellitePart part, QString name, QString icon);
